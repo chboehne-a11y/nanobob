@@ -74,6 +74,20 @@ main{padding:18px 20px 40px;display:flex;flex-direction:column;gap:18px}
 .kv{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;font-size:13px;color:var(--mute)}
 .kv span:nth-child(even){color:var(--ink);overflow-wrap:anywhere}
 .btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:auto}
+.builder{background:var(--p);border:1px solid var(--line);border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:10px}
+.bhead{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.bhead strong{font-size:15px}
+.bhead select{width:auto;flex:1;min-width:180px}
+.chat{display:flex;flex-direction:column;gap:8px;max-height:340px;overflow:auto}
+.msg{padding:10px 12px;border-radius:12px;font-size:14px;white-space:pre-wrap;overflow-wrap:anywhere;max-width:92%}
+.msg.u{align-self:flex-end;background:var(--p2)}
+.msg.a{align-self:flex-start;background:#101216;border:1px solid var(--line)}
+.msg .final{display:block;margin-top:8px;padding:10px;border-radius:10px;border:1px solid var(--acc);background:#1d1a08;color:var(--ink)}
+.msg .take{margin-top:8px}
+.binput{display:flex;gap:8px;align-items:flex-end}
+.binput textarea{flex:1;min-height:44px;max-height:160px;resize:vertical;background:var(--p2);border:1px solid var(--line);border-radius:10px;padding:10px;font-size:15px}
+.chk{display:flex;gap:6px;align-items:center;font-size:13px;color:var(--mute)}
+.hint{font-size:13px;color:var(--mute)}
 #gate{max-width:560px;margin:15vh auto;padding:24px;background:var(--p);border:1px solid var(--line);border-radius:16px}
 @media(max-width:900px){.wrap{grid-template-columns:minmax(0,1fr)}aside{border-right:0;border-bottom:1px solid var(--line)}.lb{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto}}
 </style>
@@ -101,6 +115,19 @@ main{padding:18px 20px 40px;display:flex;flex-direction:column;gap:18px}
     </aside>
     <main>
       <div class="banner" id="banner"></div>
+      <section class="builder" id="builder">
+        <div class="bhead">
+          <strong>Prompt-Builder</strong>
+          <select id="skill" aria-label="Skill"></select>
+          <label class="chk"><input type="checkbox" id="sendRefs"> Referenzbilder mitschicken</label>
+          <button type="button" id="bReset">Neuer Chat</button>
+        </div>
+        <div class="chat" id="chat"><div class="hint" id="bHint">Beschreib kurz, was du brauchst. Claude baut daraus mit dem gewählten Skill den Prompt.</div></div>
+        <div class="binput">
+          <textarea id="bIn" placeholder="z. B. Sicherheitsschuh auf Baustellenboden, Abendlicht, Banner 21:9" aria-label="Nachricht an Claude"></textarea>
+          <button class="pri" id="bSend">Senden</button>
+        </div>
+      </section>
       <div class="prompt">
         <textarea id="prompt" placeholder="Beschreibe das Bild …" aria-label="Prompt"></textarea>
         <div class="pbar">
@@ -150,7 +177,8 @@ const ERR = {401:"API-Key ungültig. Prüfe config\\kie-key.txt.",402:"Zu wenig 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 let D, S, KEY, HOME, ROOT, TMP;
-const st = { model: "", res: "1K", ratio: "auto", fmt: "png", refs: [] };
+const st = { model: "", res: "1K", ratio: "auto", fmt: "png", refs: [], skill: job.skill };
+let skills = [], chat = [], sample = null, busy = false, ctl = null;
 let items = [], current = null;
 
 function icon(){
@@ -207,7 +235,7 @@ async function init(){
   buildControls();
   bind();
   if (!KEY) banner("Kein API-Key gefunden. Lege ihn als einzige Zeile in ClaudeCode\\nanobob\\config\\kie-key.txt ab.");
-  refreshCredits(); loadGallery();
+  refreshCredits(); loadGallery(); initBuilder();
 }
 
 // ---------- Steuerelemente ----------
@@ -314,7 +342,7 @@ async function generate(){
   { const why = await dirOk(); if (why) { banner(`Bilderordner ${S.imageDir} nicht erreichbar (${why}). Läuft Google Drive? Es wurde nichts generiert.`); return; } }
   const cost = credits();
   if (cost > S.confirmAboveCredits && !(await ask(`Dieser Auftrag kostet ${cost} Credits (${S.models[st.model].label}, ${st.res}). Deine Schwelle liegt bei ${S.confirmAboveCredits}.`))) return;
-  const job = { prompt, model: st.model, res: st.res, ratio: st.ratio, fmt: st.fmt, refs: st.refs.slice(), cost, ...stamp() };
+  const job = { skill: st.skill && $("prompt").value.trim() === st.skill.prompt ? st.skill.name : null, prompt, model: st.model, res: st.res, ratio: st.ratio, fmt: st.fmt, refs: st.refs.slice(), cost, ...stamp() };
   const card = document.createElement("div"); card.className = "card job";
   card.innerHTML = `<div><div class="spin"></div><div class="jt">Lade Referenzen hoch …</div></div>`;
   $("grid").prepend(card); $("empty").hidden = true;
@@ -449,6 +477,112 @@ async function useParams(){
     } catch {}
   }
   buildControls(); $("light").classList.remove("on"); $("prompt").focus();
+}
+
+// ---------- Prompt-Builder (Stufe 2) ----------
+function front(md){
+  const m = md.match(/^---\s*\r?\n([\s\S]*?)\r?\n---/); const o = {};
+  if (m) for (const line of m[1].split(/\r?\n/)) { const k = line.match(/^(\w[\w-]*):\s*(.*)$/); if (k) o[k[1]] = k[2].replace(/^["']|["']$/g, ""); }
+  return o;
+}
+async function loadSkills(){
+  skills = [];
+  const dir = S.skillsDir, filt = (S.skillFilter || "").toLowerCase();
+  if (!dir) return "Kein skillsDir in config\\settings.json.";
+  let entries;
+  try { entries = await D.fs.readdir(dir); } catch(e){ return "Skill-Ordner nicht lesbar: " + e.message; }
+  const seen = new Map();
+  for (const d of entries.filter(e => e.isDirectory)) {
+    const base = `${dir}\\${d.name}`;
+    let path = null;
+    for (const cand of [`${base}\\SKILL.md`]) if (await D.fs.exists(cand).catch(() => false)) path = cand;
+    if (!path) { try { for (const sub of (await D.fs.readdir(base)).filter(e => e.isDirectory)) { const c = `${base}\\${sub.name}\\SKILL.md`; if (await D.fs.exists(c).catch(() => false)) { path = c; break; } } } catch {} }
+    if (!path) continue;
+    const root = path.replace(/\\SKILL\.md$/, "");
+    let md = ""; try { md = await D.fs.readFile(path, "utf8"); } catch { continue; }
+    const fm = front(md), name = fm.name || d.name;
+    if (filt && !(name + " " + d.name).toLowerCase().includes(filt)) continue;
+    const prev = seen.get(name);
+    if (prev && !/-pkg$/i.test(prev.folder)) continue;
+    seen.set(name, { name, desc: fm.description || "", folder: d.name, root });
+  }
+  skills = [...seen.values()].sort((a,b) => a.name.localeCompare(b.name));
+  return skills.length ? null : `Keine Skills mit „${S.skillFilter}“ in ${dir} gefunden.`;
+}
+async function skillText(sk){
+  let out = await D.fs.readFile(sk.root + "\\SKILL.md", "utf8");
+  const refDir = sk.root + "\\references";
+  if (await D.fs.exists(refDir).catch(() => false)) {
+    const files = (await D.fs.readdir(refDir)).filter(f => f.isFile && /\.(md|txt)$/i.test(f.name)).map(f => f.name).sort();
+    for (const f of files) {
+      if (out.length > 180000) { out += `\n\n[Weitere Referenzdateien ausgelassen, Limit erreicht]`; break; }
+      try { out += `\n\n===== references/${f} =====\n` + await D.fs.readFile(`${refDir}\\${f}`, "utf8"); } catch {}
+    }
+  }
+  return out;
+}
+async function initBuilder(){
+  sample = await claude.use("sample");
+  if (!sample) { $("bHint").textContent = "Claude ist in diesem Fenster nicht verfügbar. Der Generator funktioniert trotzdem."; $("bSend").disabled = true; return; }
+  const err = await loadSkills();
+  $("skill").innerHTML = skills.map((k,i) => `<option value="${i}">${esc(k.name)}</option>`).join("") || `<option>Kein Skill</option>`;
+  if (err) $("bHint").textContent = err;
+  let imgOk = false; try { imgOk = !!(await sample.limits?.())?.images; } catch {}
+  $("sendRefs").disabled = !imgOk; $("sendRefs").parentElement.title = imgOk ? "" : "Bilder an Claude sind hier nicht verfügbar";
+  $("bSend").onclick = sendBuilder;
+  $("bIn").onkeydown = e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendBuilder(); } };
+  $("bReset").onclick = () => { ctl?.abort(); chat = []; renderChat(); };
+  $("skill").onchange = () => { chat = []; renderChat(); };
+}
+function finalOf(t){ const m = String(t || "").match(/<prompt>\s*([\s\S]*?)\s*<\/prompt>/i); return m ? m[1].trim() : null; }
+function renderChat(streaming){
+  const box = $("chat");
+  if (!chat.length && !streaming) { box.innerHTML = `<div class="hint" id="bHint">Beschreib kurz, was du brauchst. Claude baut daraus mit dem gewählten Skill den Prompt.</div>`; return; }
+  box.innerHTML = chat.map((m, i) => {
+    if (m.role === "user") return `<div class="msg u">${esc(m.content)}</div>`;
+    const fin = finalOf(m.content), rest = String(m.content).replace(/<prompt>[\s\S]*?<\/prompt>/i, "").trim();
+    return `<div class="msg a">${esc(rest)}${fin ? `<span class="final">${esc(fin)}</span><button class="pri take" data-i="${i}">Ins Prompt-Feld</button>` : ""}</div>`;
+  }).join("") + (streaming ? `<div class="msg a" id="live">${esc(streaming)}</div>` : "");
+  box.querySelectorAll(".take").forEach(b => b.onclick = () => {
+    const fin = finalOf(chat[+b.dataset.i].content);
+    $("prompt").value = fin; st.skill = { name: skills[+$("skill").value]?.name || null, prompt: fin };
+    $("prompt").focus();
+  });
+  box.scrollTop = box.scrollHeight;
+}
+async function sendBuilder(){
+  if (busy) return;
+  const text = $("bIn").value.trim(); if (!text) return;
+  const sk = skills[+$("skill").value];
+  if (!sk) { banner("Kein Skill ausgewählt."); return; }
+  busy = true; $("bSend").disabled = true; $("bIn").value = "";
+  chat.push({ role: "user", content: text }); renderChat("Denkt nach …");
+  try {
+    const skill = await skillText(sk), m = S.models[st.model];
+    const frame = `Du arbeitest als Prompt-Builder in Bobs App „Nanobob“, die Bilder mit ${m.label} über KIE.ai erzeugt.
+Befolge den folgenden Skill genau.
+
+Aktuelle Einstellungen der App: Modell ${m.label}, Auflösung ${st.res}, Seitenverhältnis ${st.ratio}, Format ${st.fmt.toUpperCase()}, ${st.refs.length} Referenzbild(er) geladen.
+Seitenverhältnis und Auflösung stellt die App selbst ein; nenne sie im Prompt nur, wenn der Skill es verlangt.
+Antworte auf Deutsch. Den fertigen Bild-Prompt gibst du in der Sprache aus, die der Skill vorsieht, genau einmal zwischen <prompt> und </prompt>.
+Fehlt dir etwas Wesentliches, stell höchstens zwei kurze Rückfragen und gib dann noch keinen <prompt>-Block aus.
+
+===== SKILL: ${sk.name} =====
+${skill}
+===== ENDE SKILL =====`;
+    const msgs = chat.map((c, i) => ({ role: c.role, content: i === 0 ? frame + "\n\nBobs Anfrage:\n" + c.content : c.content }));
+    const opts = { modelTier: "default", cache: false, signal: (ctl = new AbortController()).signal,
+      onText: ({ text }) => { const l = document.getElementById("live"); if (l) l.textContent = text; } };
+    if ($("sendRefs").checked && st.refs.length) opts.images = st.refs.map(r => r.file);
+    const a = await sample(msgs, opts);
+    chat.push({ role: "assistant", content: a.text || "" });
+    renderChat();
+  } catch(e) {
+    chat.pop();
+    renderChat();
+    banner(e.code === "rate_limited" ? "Claude-Limit deines Abos erreicht, bitte später erneut versuchen." : e.code === "not_granted" ? "Claude-Zugriff wurde nicht erlaubt." : e.name === "AbortError" ? "" : "Claude-Fehler: " + (e.message || e));
+    $("bIn").value = text;
+  } finally { busy = false; $("bSend").disabled = false; }
 }
 }
 </script>

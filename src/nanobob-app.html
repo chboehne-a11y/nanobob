@@ -265,7 +265,13 @@ function bind(){
 }
 async function dirOk(){
   try { const s = await D.fs.stat(S.imageDir); return s.isDirectory ? null : "ist kein Ordner"; }
-  catch(e){ return e.message || String(e); }
+  catch(e){
+    const parent = S.imageDir.replace(/\\[^\\]+$/, "");
+    if (String(e.message).startsWith("ENOENT") && parent && await D.fs.exists(parent).catch(() => false)) {
+      try { await D.fs.mkdir(S.imageDir, { recursive: true }); return null; } catch(e2){ return e2.message; }
+    }
+    return e.message || String(e);
+  }
 }
 function banner(t){ const b = $("banner"); if (!t) { b.style.display = "none"; return; } b.textContent = t; b.style.display = "block"; }
 

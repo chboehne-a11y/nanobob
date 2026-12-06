@@ -134,7 +134,7 @@ main{padding:18px 20px 40px;display:flex;flex-direction:column;gap:18px}
 <script type="module">
 {
 const DEF = {
-  imageDir: "G:\\DRIVE\\NanoBob",
+  imageDir: "F:\\Meine Ablage\\NanoBob",
   defaultModel: "nano-banana-2-1",
   confirmAboveCredits: 20,
   models: {
@@ -305,7 +305,7 @@ async function generate(){
   banner("");
   const prompt = $("prompt").value.trim();
   if (!prompt) { banner("Bitte zuerst einen Prompt eingeben."); $("prompt").focus(); return; }
-  { const why = await dirOk(); if (why) { banner(`Bilderordner ${S.imageDir} nicht erreichbar (${why}). Ist die Platte Elements angeschlossen? Es wurde nichts generiert.`); return; } }
+  { const why = await dirOk(); if (why) { banner(`Bilderordner ${S.imageDir} nicht erreichbar (${why}). Läuft Google Drive? Es wurde nichts generiert.`); return; } }
   const cost = credits();
   if (cost > S.confirmAboveCredits && !(await ask(`Dieser Auftrag kostet ${cost} Credits (${S.models[st.model].label}, ${st.res}). Deine Schwelle liegt bei ${S.confirmAboveCredits}.`))) return;
   const job = { prompt, model: st.model, res: st.res, ratio: st.ratio, fmt: st.fmt, refs: st.refs.slice(), cost, ...stamp() };
@@ -390,7 +390,7 @@ async function makeThumb(src, dst){
 async function loadGallery(){
   const grid = $("grid"); grid.querySelectorAll(".card:not(.job)").forEach(c => c.remove());
   items = [];
-  { const why = await dirOk(); if (why) { banner(`Bilderordner ${S.imageDir} nicht erreichbar (${why}). Ist die Platte Elements angeschlossen?`); return; } }
+  { const why = await dirOk(); if (why) { banner(`Bilderordner ${S.imageDir} nicht erreichbar (${why}). Läuft Google Drive?`); return; } }
   try {
     const months = (await D.fs.readdir(S.imageDir)).filter(d => d.isDirectory && /^\d{4}-\d{2}$/.test(d.name)).map(d => d.name).sort().reverse();
     for (const m of months) {

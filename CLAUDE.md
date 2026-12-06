@@ -7,7 +7,7 @@
 - **KIE-Key:** liegt in `nanobob\config\kie-key.txt`, kommt nie ins Repo.
 - **Prompt-Skills:** je Skill ein Ordner mit `SKILL.md` und `references/`.
 - **Ablage:** Bilder plus je eine JSON-Datei pro Bild, in Unterordnern je Monat.
-- **Bilderordner:** `G:\DRIVE\NanoBob` (externe Platte Elements, von Google Drive synchronisiert). Die App muss prüfen, ob der Ordner erreichbar ist, und sonst klar melden: Platte Elements anschließen; nicht generieren, solange nicht gespeichert werden kann.
+- **Bilderordner:** `F:\Meine Ablage\NanoBob` (Google Drive, Laufwerk F:). Die App muss prüfen, ob der Ordner erreichbar ist, und sonst klar melden: Google Drive starten; nicht generieren, solange nicht gespeichert werden kann. (Vorher G:\DRIVE\NanoBob auf externer Platte, am 2026-12-06 verworfen, weil die Platte oft nicht angeschlossen ist.)
 - **Kostenschutz:** Credit-Vorschau vor jedem Auftrag, Rückfrage ab 20 Credits, Tageslimit am KIE-Key.
 - **Reihenfolge:** Schritt 0 Machbarkeitstest, Stufe 1 Generator, Stufe 2 Prompt-Builder.
 

@@ -93,7 +93,7 @@ main{padding:18px 20px 40px;display:flex;flex-direction:column;gap:18px}
 </style>
 </head>
 <body>
-<div id="gate">Lade …</div>
+<div id="gate">Starte Nanobob …</div>
 <div id="ui" hidden>
   <div class="top">
     <div class="brand">Nano<b>bob</b></div>
@@ -207,14 +207,21 @@ if (!D?.fs) {
   offer(await D?.install?.state?.());
 } else {
   D.app.dock.setIcon(icon()).catch(()=>{});
-  const p = await D.permissions.state("full-access").catch(()=>"prompt");
-  if (p === "granted") init();
-  else {
-    gate.innerHTML = "<p style='margin-top:0'>Nanobob braucht Zugriff auf deine Dateien und curl, um mit KIE zu sprechen und Bilder zu speichern.</p>";
-    const b = document.createElement("button"); b.className = "pri"; b.textContent = "Zugriff erlauben";
-    b.onclick = async () => { const r = await D.permissions.request(["full-access"]).catch(e => ({})); if (r["full-access"] === "granted") init(); else gate.append(" Zugriff nicht erteilt."); };
+  const askAccess = msg => {
+    gate.innerHTML = `<p style='margin-top:0'>${esc(msg)}</p>`;
+    const b = document.createElement("button"); b.className = "pri"; b.textContent = "Zugriff erlauben und starten";
+    b.onclick = async () => {
+      b.disabled = true;
+      const r = await D.permissions.request(["full-access"]).catch(e => ({ err: e.message }));
+      if (r["full-access"] === "granted") start(); else { b.disabled = false; gate.append(` Zugriff nicht erteilt (${r.err || r["full-access"]}).`); }
+    };
     gate.append(b);
-  }
+  };
+  const start = () => init().catch(e => askAccess("Start fehlgeschlagen: " + (e.message || e) + ". Nach einem Update muss der Zugriff oft neu erlaubt werden."));
+  gate.textContent = "Prüfe Zugriff …";
+  const p = await Promise.race([D.permissions.state("full-access").catch(() => "prompt"), new Promise(r => setTimeout(() => r("timeout"), 4000))]);
+  if (p === "granted") start();
+  else askAccess("Nanobob braucht Zugriff auf deine Dateien und curl, um mit KIE zu sprechen und Bilder zu speichern.");
 }
 
 async function init(){
@@ -384,7 +391,7 @@ async function generate(){
     const thumb = await makeThumb(out, `${dir}\\${job.base}_thumb.jpg`);
     const meta = { id: job.base, created: job.iso, model: job.model, prompt, aspect_ratio: job.ratio, resolution: job.res, output_format: job.fmt,
       file, thumb: thumb ? `${job.base}_thumb.jpg` : null, refs: refPaths, refUrls, taskId, resultUrl: url,
-      creditsConsumed: rec.creditsConsumed ?? job.cost, costTimeMs: rec.costTime ?? null, skill: null };
+      creditsConsumed: rec.creditsConsumed ?? job.cost, costTimeMs: rec.costTime ?? null, skill: job.skill };
     await D.fs.writeFile(`${dir}\\${job.base}.json`, JSON.stringify(meta, null, 2), "utf8");
     meta._dir = dir;
     items.unshift(meta);

@@ -3,3 +3,4 @@ config/kie-key.txt
 .env
 node_modules/
 images/
+config/settings.local.json

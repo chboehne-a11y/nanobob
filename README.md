@@ -11,3 +11,6 @@ Plan: https://claude.ai/artifact/ApXGQNAJZxtMGSkEWTWqGU
 - `src/` – Quellcode der App
 - `docs/` – Notizen und Dokumentation
 - `CLAUDE.md` – getroffene Entscheidungen
+
+
+Übergabe auf einen anderen PC: [docs/HANDOFF.md](docs/HANDOFF.md)

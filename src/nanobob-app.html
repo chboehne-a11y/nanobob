@@ -230,6 +230,8 @@ async function init(){
   TMP = await D.os.tmpdir();
   let user = {};
   try { user = JSON.parse(await D.fs.readFile(ROOT + "\\config\\settings.json", "utf8")); } catch(e){ console.warn(e); }
+  try { Object.assign(user, JSON.parse(await D.fs.readFile(ROOT + "\\config\\settings.local.json", "utf8"))); } catch {}
+  for (const k of ["imageDir", "skillsDir"]) if (typeof user[k] === "string" && user[k].startsWith("~")) user[k] = HOME + user[k].slice(1);
   S = { ...DEF, ...Object.fromEntries(Object.entries(user).filter(([k,v]) => v !== "" && v != null && k !== "models")) };
   S.models = JSON.parse(JSON.stringify(DEF.models));
   for (const [m, v] of Object.entries(user.models || {})) {

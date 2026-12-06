@@ -177,7 +177,7 @@ const ERR = {401:"API-Key ungültig. Prüfe config\\kie-key.txt.",402:"Zu wenig 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 let D, S, KEY, HOME, ROOT, TMP;
-const st = { model: "", res: "1K", ratio: "auto", fmt: "png", refs: [], skill: job.skill };
+const st = { model: "", res: "1K", ratio: "auto", fmt: "png", refs: [], skill: null };
 let skills = [], chat = [], sample = null, busy = false, ctl = null;
 let items = [], current = null;
 

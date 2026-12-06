@@ -1,6 +1,7 @@
 {
   "imageDir": "",
-  "skillsDir": "",
+  "skillsDir": "C:\\Users\\Bobsy2\\ClaudeCode\\skills-optimized",
+  "skillFilter": "nano-banana",
   "defaultModel": "nano-banana-2-1",
   "confirmAboveCredits": 20,
   "models": {

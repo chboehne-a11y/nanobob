@@ -1,0 +1,5 @@
+config/kie-key.txt
+*.key
+.env
+node_modules/
+images/

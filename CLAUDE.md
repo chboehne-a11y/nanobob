@@ -1,0 +1,21 @@
+# CLAUDE.md – nanobob
+
+## Entscheidungen
+
+- **Grundlage:** Claude-Artefakt mit `desktop`-Capability, als Windows-App installiert. Plan B: Electron.
+- **Prompt-Builder:** läuft über Bobs Claude-Abo (Artefakt-Capability `sample`).
+- **KIE-Key:** liegt in `nanobob\config\kie-key.txt`, kommt nie ins Repo.
+- **Prompt-Skills:** je Skill ein Ordner mit `SKILL.md` und `references/`.
+- **Ablage:** Bilder plus je eine JSON-Datei pro Bild, in Unterordnern je Monat.
+- **Kostenschutz:** Credit-Vorschau vor jedem Auftrag, Rückfrage ab 20 Credits, Tageslimit am KIE-Key.
+- **Reihenfolge:** Schritt 0 Machbarkeitstest, Stufe 1 Generator, Stufe 2 Prompt-Builder.
+
+## KIE.ai
+
+- Modelle: `nano-banana-2-1`, `nano-banana-pro` (Credits siehe `config/settings.json`)
+- Auftrag anlegen: `POST https://api.kie.ai/api/v1/jobs/createTask`
+- Status abfragen: `GET https://api.kie.ai/api/v1/jobs/recordInfo?taskId=…`
+- Guthaben: `GET https://api.kie.ai/api/v1/chat/credit`
+- Upload-API: `https://kieai.redpandaai.co` (Uploads bleiben 24 h)
+- Polling statt Callback.
+- Ergebnis-URLs sofort herunterladen.

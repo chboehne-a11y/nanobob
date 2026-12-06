@@ -1,0 +1,10 @@
+{
+  "imageDir": "",
+  "skillsDir": "",
+  "defaultModel": "nano-banana-2-1",
+  "confirmAboveCredits": 20,
+  "models": {
+    "nano-banana-2-1": { "1K": 4, "2K": 6, "4K": 9 },
+    "nano-banana-pro": { "1K": 18, "2K": 18, "4K": 24 }
+  }
+}

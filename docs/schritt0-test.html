@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nanobob Test</title>
+<script type="application/json" id="claude-artifacts-manifest">{"permissions": ["full-access"]}</script>
+<style>
+/* VOICE: nüchternes Prüfprotokoll, dunkel wie die spätere App
+   IDEA: Prüfstand mit Kontrolllampen
+   PICTURE: Liste der fünf Prüfungen mit großen Statuslampen
+   COLOUR and TYPE: fast schwarz, Banana-Gelb als Akzent, Grün/Rot für Ergebnis; Inter
+   LAYOUT: eine Spalte, Titel, Startknopf, Prüfliste, Protokoll */
+:root{color-scheme:dark;--bg:#0e0f12;--panel:#17191e;--line:#262a31;--ink:#eceef2;--mute:#8b919c;--acc:#f5d33b;--ok:#3ecf7a;--bad:#ff5d5d;--warn:#f5a23b}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,"Segoe UI",sans-serif;overflow-x:clip}
+main{max-width:760px;margin:0 auto;padding:clamp(24px,4vw,48px) max(5vw,16px)}
+h1{font-size:36px;line-height:1.05;margin:0 0 8px;text-wrap:balance}
+h1 span{color:var(--acc)}
+p.lead{color:var(--mute);margin:0 0 24px}
+button{font:600 16px/1 inherit;font-family:inherit;min-height:44px;padding:0 22px;border-radius:10px;border:0;background:var(--acc);color:#1a1600;cursor:pointer}
+button:disabled{opacity:.5;cursor:default}
+button:focus-visible{outline:3px solid #fff;outline-offset:2px}
+button.sec{background:var(--panel);color:var(--ink);border:1px solid var(--line)}
+.row{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:24px}
+ol{list-style:none;margin:0;padding:0;border:1px solid var(--line);border-radius:14px;overflow:hidden}
+li{display:grid;grid-template-columns:28px minmax(0,1fr);gap:14px;padding:16px 18px;background:var(--panel);border-top:1px solid var(--line)}
+li:first-child{border-top:0}
+.lamp{width:18px;height:18px;border-radius:50%;margin-top:4px;background:#30343c;box-shadow:inset 0 -2px 4px #0006}
+.lamp.run{background:var(--acc);animation:p 1s infinite alternate}
+.lamp.ok{background:var(--ok);box-shadow:0 0 12px #3ecf7a88}
+.lamp.bad{background:var(--bad);box-shadow:0 0 12px #ff5d5d88}
+.lamp.warn{background:var(--warn)}
+@keyframes p{to{opacity:.4}}
+@media(prefers-reduced-motion:reduce){.lamp.run{animation:none}}
+.t{font-weight:600}
+.d{color:var(--mute);font-size:14px;overflow-wrap:anywhere}
+#verdict{margin:24px 0 0;padding:16px 18px;border-radius:12px;background:var(--panel);border:1px solid var(--line);display:none}
+pre{background:#0a0b0d;border:1px solid var(--line);border-radius:10px;padding:12px;font-size:13px;overflow-x:auto;white-space:pre-wrap;max-height:260px;margin-top:16px}
+#gate{padding:18px;border:1px solid var(--line);border-radius:14px;background:var(--panel)}
+</style>
+</head>
+<body>
+<main>
+<h1>Nanobob <span>Prüfstand</span></h1>
+<p class="lead">Schritt 0: Prüft, ob die App auf deinem PC mit KIE sprechen, den Key lesen und in den Bilderordner schreiben kann. Es wird kein Bild erzeugt und kein Credit verbraucht.</p>
+<div id="gate">Lade …</div>
+<div id="app" hidden>
+  <div class="row">
+    <button id="go">Test starten</button>
+    <button id="copy" class="sec" disabled>Protokoll kopieren</button>
+  </div>
+  <ol id="list"></ol>
+  <div id="verdict"></div>
+  <pre id="log"></pre>
+</div>
+</main>
+<script type="module">
+{
+const KEY = "~/ClaudeCode/nanobob/config/kie-key.txt";
+const IMG = "G:\\DRIVE\\NanoBob";
+const API = "https://api.kie.ai/api/v1/chat/credit";
+const tests = [
+  ["perm","Vollzugriff erlaubt","Die App darf Dateien lesen und Programme starten."],
+  ["key","KIE-Key lesbar","nanobob\\config\\kie-key.txt"],
+  ["fetch","KIE direkt aus der Seite","fetch an api.kie.ai (wird vermutlich blockiert)"],
+  ["curl","KIE über curl","Windows-Programm curl.exe fragt das Guthaben ab"],
+  ["write","Bilderordner beschreibbar","G:\\DRIVE\\NanoBob"],
+  ["claude","Claude über dein Abo","Kurze Testfrage für den Prompt-Builder"]
+];
+const $ = id => document.getElementById(id);
+const logEl = $("log"); let logText = "";
+const log = s => { logText += s + "\n"; logEl.textContent = logText; };
+const res = {};
+function render(){
+  $("list").innerHTML = tests.map(([id,t,d]) =>
+    `<li><div class="lamp" id="l-${id}"></div><div><div class="t">${t}</div><div class="d" id="d-${id}">${d}</div></div></li>`).join("");
+}
+function set(id, state, detail){
+  res[id] = state;
+  $("l-"+id).className = "lamp " + state;
+  if (detail) $("d-"+id).textContent = detail;
+  log(`[${id}] ${state}${detail ? ": " + detail : ""}`);
+}
+function icon(){
+  const c = document.createElement("canvas"); c.width = c.height = 256;
+  const g = c.getContext("2d");
+  g.fillStyle = "#0e0f12"; g.fillRect(0,0,256,256);
+  g.fillStyle = "#f5d33b"; g.beginPath(); g.arc(128,128,84,0.25*Math.PI,1.25*Math.PI); g.lineTo(150,110); g.closePath(); g.fill();
+  return c.toDataURL("image/png");
+}
+const desktop = await claude.use("desktop");
+if (!desktop?.fs) {
+  const gate = $("gate");
+  const offer = async state => {
+    if (state === "opened" || state === "cancelled") return;
+    const open = state === "installed" && desktop?.install?.open;
+    if (open || state === "available") {
+      gate.innerHTML = "<p style='margin-top:0'>Dieser Test läuft nur als installierte App.</p>";
+      const b = document.createElement("button");
+      b.textContent = open ? "App öffnen" : "Als App installieren";
+      b.onclick = () => desktop.install[open ? "open" : "request"]().then(offer, e => gate.append(" Fehler: " + e.message));
+      gate.append(b);
+    } else {
+      gate.textContent = "Dieser Test läuft nur als installierte App. Öffne das Artefakt in der Claude-Desktop-App und wähle im Menü „Als App installieren“.";
+    }
+  };
+  offer(await desktop?.install?.state?.());
+} else {
+  $("gate").hidden = true; $("app").hidden = false;
+  desktop.app.dock.setIcon(icon()).catch(()=>{});
+  render();
+  $("go").onclick = run;
+  $("copy").onclick = () => navigator.clipboard.writeText(logText).then(()=>{$("copy").textContent="Kopiert";}, ()=>{});
+}
+async function run(){
+  $("go").disabled = true; render(); logText = ""; $("verdict").style.display = "none";
+  log("Nanobob Prüfstand " + new Date().toLocaleString("de-DE"));
+  // 1 Permission
+  set("perm","run");
+  try {
+    const st = await desktop.permissions.request(["full-access"]);
+    if (st["full-access"] !== "granted") { set("perm","bad","Status: " + st["full-access"]); return finish(); }
+    set("perm","ok","Erlaubt");
+  } catch(e){ set("perm","bad",e.message); return finish(); }
+  // 2 Key
+  set("key","run"); let key = "";
+  try {
+    key = (await desktop.fs.readFile(KEY,"utf8")).trim();
+    if (!key) throw new Error("Datei ist leer");
+    set("key","ok",`Gelesen, ${key.length} Zeichen, endet auf …${key.slice(-4)}`);
+  } catch(e){ set("key","bad",e.message); }
+  // 3 fetch
+  set("fetch","run");
+  if (key) {
+    try {
+      const r = await fetch(API,{headers:{Authorization:"Bearer "+key}});
+      const j = await r.json();
+      set("fetch","ok","Direkt erreichbar, Guthaben: " + j?.data);
+    } catch(e){ set("fetch","warn","Blockiert (" + e.message + "). Erwartet, curl ist der Ersatz."); }
+  } else set("fetch","bad","Ohne Key nicht prüfbar");
+  // 4 curl
+  set("curl","run");
+  if (key) {
+    try {
+      const r = await desktop.childProcess.exec(`curl.exe -s -S --max-time 20 -H @- "${API}"`, {input:"Authorization: Bearer "+key+"\n", timeout:30000});
+      let j = null; try { j = JSON.parse(r.stdout); } catch {}
+      if (j && j.code === 200) set("curl","ok","Guthaben: " + j.data + " Credits");
+      else set("curl","bad",`Exit ${r.code}: ${(r.stderr||r.stdout||"").slice(0,200)}`);
+    } catch(e){ set("curl","bad",e.message); }
+  } else set("curl","bad","Ohne Key nicht prüfbar");
+  // 5 write
+  set("write","run");
+  try {
+    if (!(await desktop.fs.exists(IMG))) throw new Error("Ordner nicht gefunden. Ist die Platte Elements angeschlossen?");
+    const f = IMG + "\\_nanobob-test.txt";
+    await desktop.fs.writeFile(f, "Nanobob Schreibtest " + new Date().toLocaleString("de-DE"), "utf8");
+    const back = await desktop.fs.readFile(f,"utf8");
+    set("write", back.startsWith("Nanobob") ? "ok" : "bad", "Testdatei _nanobob-test.txt geschrieben");
+  } catch(e){ set("write","bad",e.message); }
+  // 6 Claude
+  set("claude","run");
+  try {
+    const sample = await claude.use("sample");
+    if (!sample) throw new Error("Nicht verfügbar in diesem Fenster");
+    const a = await sample("Antworte nur mit dem Wort: Banane", {modelTier:"quick", cache:false});
+    set("claude","ok","Antwort: " + (a.text||"").trim().slice(0,60));
+  } catch(e){ set("claude","bad",(e.code||"") + " " + (e.message||e)); }
+  finish();
+}
+function finish(){
+  const v = $("verdict"); v.style.display = "block";
+  const api = res.fetch === "ok" ? "direkt" : res.curl === "ok" ? "über curl" : null;
+  const core = res.perm === "ok" && res.key === "ok" && api && res.write === "ok";
+  v.textContent = core
+    ? `Bestanden: Die App kann KIE ${api} erreichen und Bilder speichern.` + (res.claude === "ok" ? " Claude antwortet ebenfalls." : " Claude-Test fehlgeschlagen, betrifft erst Stufe 2.")
+    : "Nicht bestanden. Kopiere das Protokoll und schick es Claude.";
+  v.style.borderColor = core ? "var(--ok)" : "var(--bad)";
+  log("Ergebnis: " + v.textContent);
+  $("go").disabled = false; $("copy").disabled = false;
+}
+}
+</script>
+</body>
+</html>

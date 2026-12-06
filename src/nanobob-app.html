@@ -1,0 +1,446 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nanobob</title>
+<script type="application/json" id="claude-artifacts-manifest">{"permissions": ["full-access"]}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: Werkzeug für Bildarbeit, ruhig, dunkel, wie ein Studio-Pult
+   IDEA: Leuchttisch: dunkle Fläche, Bilder leuchten, Bedienung tritt zurück
+   PICTURE: die Galerie selbst, neuestes Bild groß oben links
+   COLOUR and TYPE: Graphit #0c0d10, Paneele #15171c, Banana-Gelb #f5d33b nur für Aktion und Kosten; Inter
+   LAYOUT: links Parameterleiste 300px, rechts Prompt oben, darunter Galerie; unter 900px gestapelt */
+:root{color-scheme:dark;--bg:#0c0d10;--p:#15171c;--p2:#1c1f26;--line:#272b33;--ink:#eceef2;--mute:#8b919c;--acc:#f5d33b;--accInk:#1a1600;--ok:#3ecf7a;--bad:#ff5d5d}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,"Segoe UI",sans-serif;overflow-x:clip}
+button,select,textarea,input{font:inherit;color:inherit}
+button{min-height:40px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:var(--p2);cursor:pointer}
+button:hover{border-color:#3a3f49}
+button:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+button.pri{background:var(--acc);color:var(--accInk);border-color:var(--acc);font-weight:700}
+button:disabled{opacity:.45;cursor:default}
+.top{display:flex;align-items:center;gap:16px;padding:12px 20px;border-bottom:1px solid var(--line);app-region:drag}
+.top *{app-region:no-drag}
+.brand{font-weight:700;font-size:18px;letter-spacing:-.01em}
+.brand b{color:var(--acc)}
+.sp{flex:1}
+.credits{font-variant-numeric:tabular-nums;color:var(--mute);white-space:nowrap}
+.credits strong{color:var(--ink)}
+.wrap{display:grid;grid-template-columns:300px minmax(0,1fr);min-height:calc(100% - 65px)}
+aside{border-right:1px solid var(--line);padding:18px;display:flex;flex-direction:column;gap:18px}
+label.l{display:block;font-size:13px;color:var(--mute);margin-bottom:6px}
+select{width:100%;min-height:40px;border-radius:10px;border:1px solid var(--line);background:var(--p2);padding:0 10px}
+.seg{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.seg button{padding:0;min-height:36px}
+.seg button.on{background:var(--ink);color:var(--bg);border-color:var(--ink);font-weight:600}
+.ratios{grid-template-columns:repeat(4,1fr)}
+.drop{border:1px dashed #3a3f49;border-radius:12px;padding:12px;text-align:center;color:var(--mute);font-size:13px;cursor:pointer}
+.drop.over{border-color:var(--acc);color:var(--ink)}
+.refs{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:8px}
+.refs div{position:relative;aspect-ratio:1;border-radius:8px;overflow:hidden;background:var(--p2)}
+.refs img{width:100%;height:100%;object-fit:cover;display:block}
+.refs button{position:absolute;top:3px;right:3px;min-height:22px;width:22px;padding:0;border-radius:50%;background:#000c;border:0;font-size:13px;line-height:1}
+main{padding:18px 20px 40px;display:flex;flex-direction:column;gap:18px}
+.prompt{background:var(--p);border:1px solid var(--line);border-radius:14px;padding:12px}
+.prompt textarea{width:100%;min-height:96px;resize:vertical;background:transparent;border:0;outline:none;font-size:16px;line-height:1.5}
+.pbar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;border-top:1px solid var(--line);padding-top:10px}
+.cost{color:var(--mute);font-size:14px;white-space:nowrap}
+.cost b{color:var(--acc)}
+.banner{padding:12px 14px;border-radius:12px;border:1px solid var(--bad);background:#2a1214;display:none}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px}
+.card{position:relative;border-radius:12px;overflow:hidden;background:var(--p);border:1px solid var(--line);aspect-ratio:1;cursor:pointer;padding:0}
+.card img{width:100%;height:100%;object-fit:cover;display:block}
+.card .meta{position:absolute;left:0;right:0;bottom:0;padding:8px 10px;font-size:12px;background:linear-gradient(transparent,#000d);color:#ddd;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.card.job{display:grid;place-items:center;cursor:default;text-align:center;padding:14px;color:var(--mute);font-size:13px}
+.card.job.err{border-color:var(--bad);color:#ffb3b3;cursor:pointer}
+.spin{width:28px;height:28px;border-radius:50%;border:3px solid #333;border-top-color:var(--acc);animation:r 1s linear infinite;margin:0 auto 8px}
+@keyframes r{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.spin{animation:none}}
+.empty{color:var(--mute);padding:40px 0;text-align:center}
+.modal{position:fixed;inset:0;background:#000b;display:none;align-items:center;justify-content:center;padding:20px;z-index:10}
+.modal.on{display:flex}
+.box{background:var(--p);border:1px solid var(--line);border-radius:16px;padding:20px;max-width:440px;width:100%}
+.box h2{margin:0 0 8px;font-size:20px}
+.box .row{display:flex;gap:10px;justify-content:flex-end;margin-top:16px}
+.lb{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:0;background:var(--p);border:1px solid var(--line);border-radius:16px;overflow:hidden;width:min(1400px,100%);height:min(92vh,1000px)}
+.lb .pic{background:#000;display:grid;place-items:center;min-height:0}
+.lb .pic img{max-width:100%;max-height:100%;object-fit:contain;display:block}
+.lb .side{padding:16px;overflow:auto;display:flex;flex-direction:column;gap:10px}
+.lb .side p{margin:0;font-size:14px;white-space:pre-wrap;overflow-wrap:anywhere}
+.kv{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;font-size:13px;color:var(--mute)}
+.kv span:nth-child(even){color:var(--ink);overflow-wrap:anywhere}
+.btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:auto}
+#gate{max-width:560px;margin:15vh auto;padding:24px;background:var(--p);border:1px solid var(--line);border-radius:16px}
+@media(max-width:900px){.wrap{grid-template-columns:minmax(0,1fr)}aside{border-right:0;border-bottom:1px solid var(--line)}.lb{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto}}
+</style>
+</head>
+<body>
+<div id="gate">Lade …</div>
+<div id="ui" hidden>
+  <div class="top">
+    <div class="brand">Nano<b>bob</b></div>
+    <div class="sp"></div>
+    <div class="credits">Guthaben <strong id="cr">…</strong> Credits</div>
+    <button id="refresh" title="Galerie und Guthaben neu laden">Neu laden</button>
+  </div>
+  <div class="wrap">
+    <aside>
+      <div><label class="l" for="model">Modell</label>
+        <select id="model"></select></div>
+      <div><span class="l">Auflösung</span><div class="seg" id="res"></div></div>
+      <div><span class="l">Seitenverhältnis</span><div class="seg ratios" id="ratio"></div></div>
+      <div><span class="l">Format</span><div class="seg" id="fmt"></div></div>
+      <div><span class="l" id="refLabel">Referenzbilder</span>
+        <div class="drop" id="drop" tabindex="0">Bilder hierher ziehen, einfügen oder klicken</div>
+        <input type="file" id="file" accept="image/png,image/jpeg,image/webp" multiple hidden>
+        <div class="refs" id="refs"></div></div>
+    </aside>
+    <main>
+      <div class="banner" id="banner"></div>
+      <div class="prompt">
+        <textarea id="prompt" placeholder="Beschreibe das Bild …" aria-label="Prompt"></textarea>
+        <div class="pbar">
+          <div class="cost" id="cost"></div>
+          <div class="sp"></div>
+          <button class="pri" id="gen">Generieren</button>
+        </div>
+      </div>
+      <div class="grid" id="grid"></div>
+      <div class="empty" id="empty" hidden>Noch keine Bilder. Das erste erscheint hier.</div>
+    </main>
+  </div>
+</div>
+<div class="modal" id="confirm"><div class="box">
+  <h2>Teurer Auftrag</h2><p id="confirmText"></p>
+  <div class="row"><button id="cNo">Abbrechen</button><button class="pri" id="cYes">Trotzdem generieren</button></div>
+</div></div>
+<div class="modal" id="light"><div class="lb">
+  <div class="pic"><img id="lbImg" alt=""></div>
+  <div class="side">
+    <p id="lbPrompt"></p>
+    <div class="kv" id="lbKv"></div>
+    <div class="btns">
+      <button class="pri" id="lbUse">Parameter übernehmen</button>
+      <button id="lbCopy">Prompt kopieren</button>
+      <button id="lbDir">Im Ordner zeigen</button>
+      <button id="lbClose">Schließen</button>
+    </div>
+  </div>
+</div></div>
+<script type="module">
+{
+const DEF = {
+  imageDir: "G:\\DRIVE\\NanoBob",
+  defaultModel: "nano-banana-2-1",
+  confirmAboveCredits: 20,
+  models: {
+    "nano-banana-2-1": { label: "Nano Banana 2.1", credits: {"1K":4,"2K":6,"4K":9}, maxRefs: 10,
+      ratios: ["auto","1:1","4:5","5:4","3:4","4:3","2:3","3:2","9:16","16:9","21:9","1:4","4:1","1:8","8:1"] },
+    "nano-banana-pro": { label: "Nano Banana Pro", credits: {"1K":18,"2K":18,"4K":24}, maxRefs: 8,
+      ratios: ["auto","1:1","4:5","5:4","3:4","4:3","2:3","3:2","9:16","16:9","21:9"] }
+  }
+};
+const API = "https://api.kie.ai/api/v1";
+const UPLOAD = "https://kieai.redpandaai.co/api/file-stream-upload";
+const ERR = {401:"API-Key ungültig. Prüfe config\\kie-key.txt.",402:"Zu wenig Credits bei KIE.",422:"KIE hat die Parameter abgelehnt.",429:"Zu viele Anfragen, kurz warten.",455:"KIE ist gerade in Wartung.",500:"Serverfehler bei KIE.",501:"Generierung bei KIE fehlgeschlagen.",505:"Funktion bei KIE deaktiviert."};
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+let D, S, KEY, HOME, ROOT, TMP;
+const st = { model: "", res: "1K", ratio: "auto", fmt: "png", refs: [] };
+let items = [], current = null;
+
+function icon(){
+  const c = document.createElement("canvas"); c.width = c.height = 256;
+  const g = c.getContext("2d");
+  g.fillStyle = "#0c0d10"; g.fillRect(0,0,256,256);
+  g.fillStyle = "#f5d33b"; g.beginPath(); g.arc(128,128,84,0.25*Math.PI,1.25*Math.PI); g.lineTo(150,110); g.closePath(); g.fill();
+  return c.toDataURL("image/png");
+}
+
+// ---------- Start ----------
+D = await claude.use("desktop");
+const gate = $("gate");
+if (!D?.fs) {
+  const offer = async s => {
+    if (s === "opened" || s === "cancelled") return;
+    const open = s === "installed" && D?.install?.open;
+    if (open || s === "available") {
+      gate.innerHTML = "<p style='margin-top:0'>Nanobob läuft nur als installierte App.</p>";
+      const b = document.createElement("button"); b.className = "pri";
+      b.textContent = open ? "App öffnen" : "Als App installieren";
+      b.onclick = () => D.install[open ? "open" : "request"]().then(offer, e => gate.append(" Fehler: " + e.message));
+      gate.append(b);
+    } else gate.textContent = "Nanobob läuft nur als installierte App. Öffne das Artefakt in der Claude-Desktop-App und wähle „Als App installieren“.";
+  };
+  offer(await D?.install?.state?.());
+} else {
+  D.app.dock.setIcon(icon()).catch(()=>{});
+  const p = await D.permissions.state("full-access").catch(()=>"prompt");
+  if (p === "granted") init();
+  else {
+    gate.innerHTML = "<p style='margin-top:0'>Nanobob braucht Zugriff auf deine Dateien und curl, um mit KIE zu sprechen und Bilder zu speichern.</p>";
+    const b = document.createElement("button"); b.className = "pri"; b.textContent = "Zugriff erlauben";
+    b.onclick = async () => { const r = await D.permissions.request(["full-access"]).catch(e => ({})); if (r["full-access"] === "granted") init(); else gate.append(" Zugriff nicht erteilt."); };
+    gate.append(b);
+  }
+}
+
+async function init(){
+  HOME = await D.os.homedir();
+  ROOT = HOME + "\\ClaudeCode\\nanobob";
+  TMP = await D.os.tmpdir();
+  let user = {};
+  try { user = JSON.parse(await D.fs.readFile(ROOT + "\\config\\settings.json", "utf8")); } catch(e){ console.warn(e); }
+  S = { ...DEF, ...Object.fromEntries(Object.entries(user).filter(([k,v]) => v !== "" && v != null && k !== "models")) };
+  S.models = JSON.parse(JSON.stringify(DEF.models));
+  for (const [m, v] of Object.entries(user.models || {})) {
+    const c = v?.credits || v;
+    if (S.models[m] && c && typeof c === "object") Object.assign(S.models[m].credits, Object.fromEntries(Object.entries(c).filter(([k]) => /^\dK$/.test(k))));
+  }
+  try { KEY = (await D.fs.readFile(ROOT + "\\config\\kie-key.txt", "utf8")).trim(); } catch { KEY = ""; }
+  gate.hidden = true; $("ui").hidden = false;
+  st.model = S.models[S.defaultModel] ? S.defaultModel : Object.keys(S.models)[0];
+  buildControls();
+  bind();
+  if (!KEY) banner("Kein API-Key gefunden. Lege ihn als einzige Zeile in ClaudeCode\\nanobob\\config\\kie-key.txt ab.");
+  refreshCredits(); loadGallery();
+}
+
+// ---------- Steuerelemente ----------
+function seg(el, values, key, labels){
+  el.innerHTML = values.map(v => `<button type="button" data-v="${esc(v)}" class="${st[key]===v?"on":""}">${esc(labels?.[v] ?? v)}</button>`).join("");
+  el.onclick = e => { const b = e.target.closest("button"); if (!b) return; st[key] = b.dataset.v; seg(el, values, key, labels); updateCost(); };
+}
+function buildControls(){
+  $("model").innerHTML = Object.entries(S.models).map(([k,v]) => `<option value="${esc(k)}" ${k===st.model?"selected":""}>${esc(v.label)}</option>`).join("");
+  const m = S.models[st.model];
+  if (!m.ratios.includes(st.ratio)) st.ratio = "auto";
+  if (st.refs.length > m.maxRefs) st.refs.length = m.maxRefs;
+  seg($("res"), ["1K","2K","4K"], "res");
+  seg($("ratio"), m.ratios, "ratio");
+  seg($("fmt"), ["png","jpg"], "fmt", {png:"PNG",jpg:"JPG"});
+  renderRefs(); updateCost();
+}
+function credits(){ return S.models[st.model].credits[st.res] ?? 0; }
+function updateCost(){ $("cost").innerHTML = `Kostet <b>${credits()}</b> Credits · ${esc(S.models[st.model].label)} · ${esc(st.res)} · ${esc(st.ratio)}`; }
+function renderRefs(){
+  const max = S.models[st.model].maxRefs;
+  $("refLabel").textContent = `Referenzbilder (${st.refs.length}/${max})`;
+  $("refs").innerHTML = st.refs.map((r,i) => `<div><img src="${r.url}" alt=""><button type="button" data-i="${i}" aria-label="Entfernen">×</button></div>`).join("");
+}
+function addFiles(list){
+  const max = S.models[st.model].maxRefs;
+  for (const f of list) {
+    if (!/^image\/(png|jpeg|webp)$/.test(f.type)) { banner(`${f.name}: nur PNG, JPG oder WEBP.`); continue; }
+    if (f.size > 30e6) { banner(`${f.name} ist größer als 30 MB.`); continue; }
+    if (st.refs.length >= max) { banner(`Höchstens ${max} Referenzbilder für dieses Modell.`); break; }
+    st.refs.push({ file: f, url: URL.createObjectURL(f) });
+  }
+  renderRefs();
+}
+function bind(){
+  $("model").onchange = e => { st.model = e.target.value; buildControls(); };
+  const drop = $("drop");
+  drop.onclick = () => $("file").click();
+  drop.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); $("file").click(); } };
+  $("file").onchange = e => { addFiles(e.target.files); e.target.value = ""; };
+  drop.ondragover = e => { e.preventDefault(); drop.classList.add("over"); };
+  drop.ondragleave = () => drop.classList.remove("over");
+  drop.ondrop = e => { e.preventDefault(); drop.classList.remove("over"); addFiles(e.dataTransfer.files); };
+  document.addEventListener("paste", e => { const f = [...(e.clipboardData?.files || [])]; if (f.length) { e.preventDefault(); addFiles(f); } });
+  $("refs").onclick = e => { const b = e.target.closest("button"); if (!b) return; st.refs.splice(+b.dataset.i, 1); renderRefs(); };
+  $("gen").onclick = generate;
+  $("prompt").onkeydown = e => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) generate(); };
+  $("refresh").onclick = () => { refreshCredits(); loadGallery(); };
+  $("lbClose").onclick = () => $("light").classList.remove("on");
+  $("light").onclick = e => { if (e.target.id === "light") $("light").classList.remove("on"); };
+  document.addEventListener("keydown", e => { if (e.key === "Escape") { $("light").classList.remove("on"); $("confirm").classList.remove("on"); } });
+  $("lbCopy").onclick = () => navigator.clipboard.writeText(current?.prompt || "").then(() => $("lbCopy").textContent = "Kopiert", () => {});
+  $("lbDir").onclick = () => current && D.shell.showItemInFolder(current._dir + "\\" + current.file).catch(e => banner(e.message));
+  $("lbUse").onclick = useParams;
+}
+function banner(t){ const b = $("banner"); if (!t) { b.style.display = "none"; return; } b.textContent = t; b.style.display = "block"; }
+
+// ---------- curl ----------
+const q = s => `"${s}"`;
+async function curl(args, timeout = 90000){
+  if (!KEY) throw new Error("Kein API-Key in config\\kie-key.txt.");
+  const r = await D.childProcess.exec(`curl.exe -s -S --max-time ${Math.round(timeout/1000)} -H @- ${args}`, { input: `Authorization: Bearer ${KEY}\n`, timeout: timeout + 5000 });
+  if (r.code !== 0) throw new Error("curl: " + (r.stderr || "Exit " + r.code).trim().slice(0, 200));
+  let j; try { j = JSON.parse(r.stdout); } catch { throw new Error("Unerwartete Antwort von KIE: " + r.stdout.slice(0, 160)); }
+  if (j.code !== 200) throw new Error((ERR[j.code] || "KIE-Fehler " + j.code) + (j.msg ? " (" + j.msg + ")" : ""));
+  return j.data;
+}
+async function api(method, path, body){
+  if (!body) return curl(`-X ${method} ${q(API + path)}`);
+  const f = `${TMP}\\nanobob-${Date.now()}-${Math.random().toString(36).slice(2,7)}.json`;
+  await D.fs.writeFile(f, JSON.stringify(body), "utf8");
+  try { return await curl(`-X ${method} -H "Content-Type: application/json" --data-binary ${q("@" + f)} ${q(API + path)}`); }
+  finally { D.fs.rm(f, { force: true }).catch(()=>{}); }
+}
+async function refreshCredits(){
+  try { const c = await api("GET", "/chat/credit"); $("cr").textContent = Number(c).toLocaleString("de-DE"); }
+  catch(e){ $("cr").textContent = "?"; banner(e.message); }
+}
+
+// ---------- Generieren ----------
+const pad = n => String(n).padStart(2, "0");
+function stamp(){ const d = new Date(); return { month: `${d.getFullYear()}-${pad(d.getMonth()+1)}`, base: `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}_${Math.random().toString(36).slice(2,6)}`, iso: d.toISOString() }; }
+function ask(text){
+  return new Promise(res => {
+    $("confirmText").textContent = text; $("confirm").classList.add("on");
+    $("cYes").onclick = () => { $("confirm").classList.remove("on"); res(true); };
+    $("cNo").onclick = () => { $("confirm").classList.remove("on"); res(false); };
+  });
+}
+async function generate(){
+  banner("");
+  const prompt = $("prompt").value.trim();
+  if (!prompt) { banner("Bitte zuerst einen Prompt eingeben."); $("prompt").focus(); return; }
+  if (!(await D.fs.exists(S.imageDir).catch(() => false))) { banner(`Bilderordner ${S.imageDir} nicht erreichbar. Platte Elements anschließen, dann erneut versuchen. Es wurde nichts generiert.`); return; }
+  const cost = credits();
+  if (cost > S.confirmAboveCredits && !(await ask(`Dieser Auftrag kostet ${cost} Credits (${S.models[st.model].label}, ${st.res}). Deine Schwelle liegt bei ${S.confirmAboveCredits}.`))) return;
+  const job = { prompt, model: st.model, res: st.res, ratio: st.ratio, fmt: st.fmt, refs: st.refs.slice(), cost, ...stamp() };
+  const card = document.createElement("div"); card.className = "card job";
+  card.innerHTML = `<div><div class="spin"></div><div class="jt">Lade Referenzen hoch …</div></div>`;
+  $("grid").prepend(card); $("empty").hidden = true;
+  const say = t => card.querySelector(".jt").textContent = t;
+  try {
+    const dir = `${S.imageDir}\\${job.month}`;
+    await D.fs.mkdir(dir + "\\refs", { recursive: true });
+    const refPaths = [], refUrls = [];
+    for (let i = 0; i < job.refs.length; i++) {
+      const f = job.refs[i].file, ext = f.type.split("/")[1].replace("jpeg","jpg");
+      const p = `${dir}\\refs\\${job.base}_ref${i+1}.${ext}`;
+      await D.fs.writeFile(p, new Uint8Array(await f.arrayBuffer()));
+      refPaths.push(`refs\\${job.base}_ref${i+1}.${ext}`);
+      say(`Lade Referenz ${i+1}/${job.refs.length} hoch …`);
+      const up = await curl(`-X POST -F ${q("file=@" + p)} -F "uploadPath=nanobob" -F ${q("fileName=" + job.base + "_ref" + (i+1) + "." + ext)} ${q(UPLOAD)}`, 120000);
+      refUrls.push(up.downloadUrl);
+    }
+    say("Auftrag wird angelegt …");
+    const t = await api("POST", "/jobs/createTask", { model: job.model, input: { prompt, image_input: refUrls, aspect_ratio: job.ratio, resolution: job.res, output_format: job.fmt } });
+    const taskId = t.taskId, t0 = Date.now();
+    let rec;
+    for (;;) {
+      const el = (Date.now() - t0) / 1000;
+      await new Promise(r => setTimeout(r, el < 30 ? 3000 : el < 120 ? 5000 : 10000));
+      if (Date.now() - t0 > 600000) throw new Error("Abbruch nach 10 Minuten ohne Ergebnis. taskId " + taskId);
+      rec = await api("GET", "/jobs/recordInfo?taskId=" + encodeURIComponent(taskId));
+      say(`${({waiting:"Wartet",queuing:"In der Warteschlange",generating:"Generiert"})[rec.state] || rec.state} … ${Math.round((Date.now()-t0)/1000)} s`);
+      if (rec.state === "success") break;
+      if (rec.state === "fail") throw new Error("KIE: " + (rec.failMsg || "Generierung fehlgeschlagen") + (rec.failCode ? ` (${rec.failCode})` : ""));
+    }
+    const url = JSON.parse(rec.resultJson || "{}").resultUrls?.[0];
+    if (!url) throw new Error("KIE hat keine Bild-URL geliefert.");
+    say("Speichere …");
+    const file = `${job.base}.${job.fmt}`, out = `${dir}\\${file}`;
+    if (!(await download(url, out))) {
+      const tmpUrl = await api("POST", "/common/download-url", { url });
+      if (!(await download(tmpUrl, out))) throw new Error("Download fehlgeschlagen. Bild-URL: " + url);
+    }
+    const thumb = await makeThumb(out, `${dir}\\${job.base}_thumb.jpg`);
+    const meta = { id: job.base, created: job.iso, model: job.model, prompt, aspect_ratio: job.ratio, resolution: job.res, output_format: job.fmt,
+      file, thumb: thumb ? `${job.base}_thumb.jpg` : null, refs: refPaths, refUrls, taskId, resultUrl: url,
+      creditsConsumed: rec.creditsConsumed ?? job.cost, costTimeMs: rec.costTime ?? null, skill: null };
+    await D.fs.writeFile(`${dir}\\${job.base}.json`, JSON.stringify(meta, null, 2), "utf8");
+    meta._dir = dir;
+    items.unshift(meta);
+    card.replaceWith(cardFor(meta));
+    refreshCredits();
+  } catch(e) {
+    card.classList.add("err");
+    card.innerHTML = `<div><strong>Fehlgeschlagen</strong><br>${esc(e.message)}<br><small>Klicken zum Ausblenden</small></div>`;
+    card.onclick = () => card.remove();
+    refreshCredits();
+  }
+}
+async function download(url, out){
+  try {
+    const r = await D.childProcess.exec(`curl.exe -s -S -L --max-time 180 -o ${q(out)} -w "%{http_code}" ${q(url)}`, { timeout: 190000 });
+    if (r.stdout.trim() !== "200") return false;
+    const s = await D.fs.stat(out); return s.size > 1000;
+  } catch { return false; }
+}
+async function dataUrl(path){
+  const b64 = await D.fs.readFile(path, "base64");
+  const mime = /\.png$/i.test(path) ? "image/png" : /\.webp$/i.test(path) ? "image/webp" : "image/jpeg";
+  return `data:${mime};base64,${b64}`;
+}
+async function makeThumb(src, dst){
+  try {
+    const img = new Image(); img.src = await dataUrl(src); await img.decode();
+    const k = 480 / Math.max(img.naturalWidth, img.naturalHeight), c = document.createElement("canvas");
+    c.width = Math.round(img.naturalWidth * Math.min(1,k)); c.height = Math.round(img.naturalHeight * Math.min(1,k));
+    c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+    await D.fs.writeFile(dst, c.toDataURL("image/jpeg", .82).split(",")[1], "base64");
+    return true;
+  } catch(e){ console.warn(e); return false; }
+}
+
+// ---------- Galerie ----------
+async function loadGallery(){
+  const grid = $("grid"); grid.querySelectorAll(".card:not(.job)").forEach(c => c.remove());
+  items = [];
+  if (!(await D.fs.exists(S.imageDir).catch(() => false))) { banner(`Bilderordner ${S.imageDir} nicht erreichbar. Platte Elements anschließen.`); return; }
+  try {
+    const months = (await D.fs.readdir(S.imageDir)).filter(d => d.isDirectory && /^\d{4}-\d{2}$/.test(d.name)).map(d => d.name).sort().reverse();
+    for (const m of months) {
+      const dir = `${S.imageDir}\\${m}`;
+      const js = (await D.fs.readdir(dir)).filter(f => f.isFile && f.name.endsWith(".json")).map(f => f.name).sort().reverse();
+      for (const n of js) { try { const meta = JSON.parse(await D.fs.readFile(`${dir}\\${n}`, "utf8")); meta._dir = dir; items.push(meta); } catch {} }
+    }
+  } catch(e){ banner("Galerie konnte nicht gelesen werden: " + e.message); }
+  const frag = document.createDocumentFragment();
+  items.forEach(m => frag.append(cardFor(m)));
+  grid.append(frag);
+  $("empty").hidden = items.length > 0 || grid.children.length > 0;
+}
+const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { io.unobserve(e.target); loadThumb(e.target); } }), { rootMargin: "400px" });
+function cardFor(m){
+  const b = document.createElement("button"); b.type = "button"; b.className = "card";
+  b.innerHTML = `<img alt=""><div class="meta">${esc(m.prompt)}</div>`;
+  b._m = m; b.onclick = () => openLight(m);
+  io.observe(b); return b;
+}
+async function loadThumb(card){
+  const m = card._m, img = card.querySelector("img");
+  try {
+    let p = m.thumb ? `${m._dir}\\${m.thumb}` : null;
+    if (!p || !(await D.fs.exists(p))) { p = `${m._dir}\\${m.id}_thumb.jpg`; if (await makeThumb(`${m._dir}\\${m.file}`, p)) { m.thumb = `${m.id}_thumb.jpg`; } else p = `${m._dir}\\${m.file}`; }
+    img.src = await dataUrl(p);
+  } catch(e){ img.alt = "Bild fehlt"; }
+}
+async function openLight(m){
+  current = m; $("lbCopy").textContent = "Prompt kopieren";
+  $("lbPrompt").textContent = m.prompt;
+  const rows = [["Modell", S.models[m.model]?.label || m.model], ["Auflösung", m.resolution], ["Seitenverhältnis", m.aspect_ratio], ["Format", m.output_format],
+    ["Credits", m.creditsConsumed], ["Referenzen", (m.refs||[]).length], ["Erstellt", new Date(m.created).toLocaleString("de-DE")], ["Datei", m.file]];
+  $("lbKv").innerHTML = rows.map(([k,v]) => `<span>${esc(k)}</span><span>${esc(v)}</span>`).join("");
+  $("lbImg").src = ""; $("light").classList.add("on");
+  try { $("lbImg").src = await dataUrl(`${m._dir}\\${m.file}`); } catch(e){ $("lbImg").alt = "Bild nicht gefunden: " + e.message; }
+}
+async function useParams(){
+  const m = current; if (!m) return;
+  st.model = S.models[m.model] ? m.model : st.model;
+  st.res = m.resolution || st.res; st.ratio = m.aspect_ratio || st.ratio; st.fmt = m.output_format || st.fmt;
+  $("prompt").value = m.prompt;
+  st.refs = [];
+  for (const r of m.refs || []) {
+    try {
+      const b64 = await D.fs.readFile(`${m._dir}\\${r}`, "base64"), bin = atob(b64), u8 = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+      const type = /\.png$/i.test(r) ? "image/png" : /\.webp$/i.test(r) ? "image/webp" : "image/jpeg";
+      const f = new File([u8], r.split("\\").pop(), { type }); st.refs.push({ file: f, url: URL.createObjectURL(f) });
+    } catch {}
+  }
+  buildControls(); $("light").classList.remove("on"); $("prompt").focus();
+}
+}
+</script>
+</body>
+</html>

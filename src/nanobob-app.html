@@ -145,13 +145,26 @@ main{padding:18px 20px 40px;display:flex;flex-direction:column;gap:18px}
   <h2>Teurer Auftrag</h2><p id="confirmText"></p>
   <div class="row"><button id="cNo">Abbrechen</button><button class="pri" id="cYes">Trotzdem generieren</button></div>
 </div></div>
+<div class="modal" id="reformat"><div class="box" style="max-width:520px">
+  <h2>Format / Auflösung ändern</h2>
+  <p class="hint" style="margin-top:0">Das Bild wird als Vorlage geschickt und möglichst unverändert neu ausgegeben: in höherer Auflösung und, falls gewählt, in einem anderen Seitenverhältnis. Das Ergebnis wird ein neues Bild, das Original bleibt.</p>
+  <div style="display:flex;flex-direction:column;gap:14px">
+    <div><label class="l" for="rfModel">Modell</label><select id="rfModel"></select></div>
+    <div><span class="l">Auflösung</span><div class="seg" id="rfRes"></div></div>
+    <div><span class="l">Seitenverhältnis</span><div class="seg ratios" id="rfRatio"></div></div>
+    <div><span class="l">Format</span><div class="seg" id="rfFmt"></div></div>
+    <div class="cost" id="rfCost" style="white-space:normal"></div>
+  </div>
+  <div class="row"><button id="rfNo">Abbrechen</button><button class="pri" id="rfGo">Starten</button></div>
+</div></div>
 <div class="modal" id="light"><div class="lb">
   <div class="pic"><img id="lbImg" alt=""></div>
   <div class="side">
     <p id="lbPrompt"></p>
     <div class="kv" id="lbKv"></div>
     <div class="btns">
-      <button class="pri" id="lbUse">Parameter übernehmen</button>
+      <button class="pri" id="lbRf">Format / Auflösung ändern</button>
+      <button id="lbUse">Parameter übernehmen</button>
       <button id="lbCopy">Prompt kopieren</button>
       <button id="lbDir">Im Ordner zeigen</button>
       <button id="lbClose">Schließen</button>
@@ -295,10 +308,14 @@ function bind(){
   $("refresh").onclick = () => { refreshCredits(); loadGallery(); };
   $("lbClose").onclick = () => $("light").classList.remove("on");
   $("light").onclick = e => { if (e.target.id === "light") $("light").classList.remove("on"); };
-  document.addEventListener("keydown", e => { if (e.key === "Escape") { $("light").classList.remove("on"); $("confirm").classList.remove("on"); } });
+  document.addEventListener("keydown", e => { if (e.key === "Escape") { $("light").classList.remove("on"); $("confirm").classList.remove("on"); $("reformat").classList.remove("on"); } });
   $("lbCopy").onclick = () => navigator.clipboard.writeText(current?.prompt || "").then(() => $("lbCopy").textContent = "Kopiert", () => {});
   $("lbDir").onclick = () => current && D.shell.showItemInFolder(current._dir + "\\" + current.file).catch(e => banner(e.message));
   $("lbUse").onclick = useParams;
+  $("lbRf").onclick = openReformat;
+  $("rfGo").onclick = startReformat;
+  $("rfNo").onclick = () => $("reformat").classList.remove("on");
+  $("reformat").onclick = e => { if (e.target.id === "reformat") $("reformat").classList.remove("on"); };
 }
 async function dirOk(){
   try { const s = await D.fs.stat(S.imageDir); return s.isDirectory ? null : "ist kein Ordner"; }
@@ -348,10 +365,13 @@ async function generate(){
   banner("");
   const prompt = $("prompt").value.trim();
   if (!prompt) { banner("Bitte zuerst einen Prompt eingeben."); $("prompt").focus(); return; }
+  await runJob({ skill: st.skill && prompt === st.skill.prompt ? st.skill.name : null, prompt, model: st.model, res: st.res, ratio: st.ratio, fmt: st.fmt, refs: st.refs.slice(), cost: credits() });
+}
+async function runJob(job){
   { const why = await dirOk(); if (why) { banner(`Bilderordner ${S.imageDir} nicht erreichbar (${why}). Läuft Google Drive? Es wurde nichts generiert.`); return; } }
-  const cost = credits();
-  if (cost > S.confirmAboveCredits && !(await ask(`Dieser Auftrag kostet ${cost} Credits (${S.models[st.model].label}, ${st.res}). Deine Schwelle liegt bei ${S.confirmAboveCredits}.`))) return;
-  const job = { skill: st.skill && $("prompt").value.trim() === st.skill.prompt ? st.skill.name : null, prompt, model: st.model, res: st.res, ratio: st.ratio, fmt: st.fmt, refs: st.refs.slice(), cost, ...stamp() };
+  const cost = job.cost, prompt = job.prompt;
+  if (cost > S.confirmAboveCredits && !(await ask(`Dieser Auftrag kostet ${cost} Credits (${S.models[job.model].label}, ${job.res}). Deine Schwelle liegt bei ${S.confirmAboveCredits}.`))) return;
+  Object.assign(job, stamp());
   const card = document.createElement("div"); card.className = "card job";
   card.innerHTML = `<div><div class="spin"></div><div class="jt">Lade Referenzen hoch …</div></div>`;
   $("grid").prepend(card); $("empty").hidden = true;
@@ -393,7 +413,7 @@ async function generate(){
     const thumb = await makeThumb(out, `${dir}\\${job.base}_thumb.jpg`);
     const meta = { id: job.base, created: job.iso, model: job.model, prompt, aspect_ratio: job.ratio, resolution: job.res, output_format: job.fmt,
       file, thumb: thumb ? `${job.base}_thumb.jpg` : null, refs: refPaths, refUrls, taskId, resultUrl: url,
-      creditsConsumed: rec.creditsConsumed ?? job.cost, costTimeMs: rec.costTime ?? null, skill: job.skill };
+      creditsConsumed: rec.creditsConsumed ?? job.cost, costTimeMs: rec.costTime ?? null, skill: job.skill ?? null, ...(job.extra || {}) };
     await D.fs.writeFile(`${dir}\\${job.base}.json`, JSON.stringify(meta, null, 2), "utf8");
     meta._dir = dir;
     items.unshift(meta);
@@ -450,7 +470,7 @@ async function loadGallery(){
 const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { io.unobserve(e.target); loadThumb(e.target); } }), { rootMargin: "400px" });
 function cardFor(m){
   const b = document.createElement("button"); b.type = "button"; b.className = "card";
-  b.innerHTML = `<img alt=""><div class="meta">${esc(m.prompt)}</div>`;
+  b.innerHTML = `<img alt=""><div class="meta">${esc(m.label || m.prompt)}</div>`;
   b._m = m; b.onclick = () => openLight(m);
   io.observe(b); return b;
 }
@@ -467,6 +487,7 @@ async function openLight(m){
   $("lbPrompt").textContent = m.prompt;
   const rows = [["Modell", S.models[m.model]?.label || m.model], ["Auflösung", m.resolution], ["Seitenverhältnis", m.aspect_ratio], ["Format", m.output_format],
     ["Credits", m.creditsConsumed], ["Referenzen", (m.refs||[]).length], ["Erstellt", new Date(m.created).toLocaleString("de-DE")], ["Datei", m.file]];
+  if (m.source) rows.push(["Umformatiert aus", m.source]);
   $("lbKv").innerHTML = rows.map(([k,v]) => `<span>${esc(k)}</span><span>${esc(v)}</span>`).join("");
   $("lbImg").src = ""; $("light").classList.add("on");
   try { $("lbImg").src = await dataUrl(`${m._dir}\\${m.file}`); } catch(e){ $("lbImg").alt = "Bild nicht gefunden: " + e.message; }
@@ -478,14 +499,68 @@ async function useParams(){
   $("prompt").value = m.prompt;
   st.refs = [];
   for (const r of m.refs || []) {
-    try {
-      const b64 = await D.fs.readFile(`${m._dir}\\${r}`, "base64"), bin = atob(b64), u8 = new Uint8Array(bin.length);
-      for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
-      const type = /\.png$/i.test(r) ? "image/png" : /\.webp$/i.test(r) ? "image/webp" : "image/jpeg";
-      const f = new File([u8], r.split("\\").pop(), { type }); st.refs.push({ file: f, url: URL.createObjectURL(f) });
-    } catch {}
+    try { const f = await fileFrom(`${m._dir}\\${r}`); st.refs.push({ file: f, url: URL.createObjectURL(f) }); } catch {}
   }
   buildControls(); $("light").classList.remove("on"); $("prompt").focus();
+}
+async function fileFrom(path){
+  const b64 = await D.fs.readFile(path, "base64"), bin = atob(b64), u8 = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+  const type = /\.png$/i.test(path) ? "image/png" : /\.webp$/i.test(path) ? "image/webp" : "image/jpeg";
+  return new File([u8], path.split("\\").pop(), { type });
+}
+
+// ---------- Format und Auflösung eines fertigen Bildes ändern ----------
+const rf = { model: "", res: "2K", ratio: "", fmt: "png", src: "1:1" };
+function nearestRatio(w, h){
+  const all = DEF.models["nano-banana-2-1"].ratios.filter(r => r !== "auto");
+  if (!w || !h) return null;
+  return all.reduce((best, r) => { const [a,b] = r.split(":").map(Number); const d = Math.abs(Math.log((a/b)/(w/h))); return d < best.d ? { r, d } : best; }, { r: null, d: 9 }).r;
+}
+function rfPrompt(srcRatio, ratio){
+  const same = ratio === srcRatio;
+  return "Recreate the attached reference image as faithfully as possible: identical subject, product, composition, perspective, colors, lighting, textures, text and every small detail. Do not reinterpret, restyle, retouch, add or remove anything. "
+    + (same ? "Keep the framing exactly as it is. "
+            : `Adapt it to a ${ratio} frame: keep all existing image content unchanged, at its original scale and position relative to each other, and only extend the scene beyond the original edges with a seamless, natural continuation of the existing background, surfaces and lighting. Never crop, squash or stretch the main subject. `)
+    + "Render at higher resolution with clean, sharp, natural photographic detail, no artifacts, no added text, no watermark.";
+}
+function rfCredits(){ return S.models[rf.model].credits[rf.res] ?? 0; }
+function rfRender(){
+  const m = S.models[rf.model], src = current;
+  const ratios = m.ratios.filter(r => r !== "auto");
+  if (!ratios.includes(rf.ratio)) rf.ratio = ratios.includes(rf.src) ? rf.src : "1:1";
+  $("rfModel").innerHTML = Object.entries(S.models).map(([k,v]) => `<option value="${esc(k)}" ${k===rf.model?"selected":""}>${esc(v.label)}</option>`).join("");
+  const segRf = (el, values, key, labels) => {
+    el.innerHTML = values.map(v => `<button type="button" data-v="${esc(v)}" class="${rf[key]===v?"on":""}">${esc(labels?.[v] ?? v)}</button>`).join("");
+    el.onclick = e => { const b = e.target.closest("button"); if (!b) return; rf[key] = b.dataset.v; rfRender(); };
+  };
+  segRf($("rfRes"), ["1K","2K","4K"], "res");
+  segRf($("rfRatio"), ratios, "ratio");
+  segRf($("rfFmt"), ["png","jpg"], "fmt", {png:"PNG",jpg:"JPG"});
+  const was = `${rf.src}, ${src.resolution}`;
+  $("rfCost").innerHTML = `Bisher ${esc(was)}. Neu ${esc(rf.ratio)}, ${esc(rf.res)}. Kostet <b>${rfCredits()}</b> Credits.`
+    + (rf.ratio !== rf.src ? "<br>Der Rand wird passend zum Bild ergänzt, der Bildinhalt soll gleich bleiben." : "");
+}
+function openReformat(){
+  const m = current; if (!m) return;
+  rf.model = S.models[m.model] ? m.model : st.model;
+  rf.res = ({ "1K": "2K", "2K": "4K" })[m.resolution] || "4K";
+  const im = $("lbImg");
+  rf.src = (m.aspect_ratio && m.aspect_ratio !== "auto") ? m.aspect_ratio : (nearestRatio(im.naturalWidth, im.naturalHeight) || "1:1");
+  rf.ratio = rf.src; rf.fmt = m.output_format || "png";
+  $("light").classList.remove("on"); $("reformat").classList.add("on");
+  $("rfModel").onchange = e => { rf.model = e.target.value; rfRender(); };
+  rfRender();
+}
+async function startReformat(){
+  const m = current; if (!m) return;
+  $("reformat").classList.remove("on"); banner("");
+  let f; try { f = await fileFrom(`${m._dir}\\${m.file}`); } catch(e){ banner("Ausgangsbild nicht lesbar: " + e.message); return; }
+  if (f.size > 30e6) { banner("Das Ausgangsbild ist größer als 30 MB."); return; }
+  const short = String(m.label || m.prompt || "").replace(/^Umformatiert \([^)]*\) · /, "");
+  await runJob({ prompt: rfPrompt(rf.src, rf.ratio), model: rf.model, res: rf.res, ratio: rf.ratio, fmt: rf.fmt,
+    refs: [{ file: f }], cost: rfCredits(), skill: null,
+    extra: { mode: "reformat", source: m.id, sourceFile: m.file, label: `Umformatiert (${rf.ratio}, ${rf.res}) · ${short}` } });
 }
 
 // ---------- Prompt-Builder (Stufe 2) ----------

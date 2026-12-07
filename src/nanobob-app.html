@@ -59,6 +59,10 @@ main{padding:18px 20px 40px;display:flex;flex-direction:column;gap:18px}
 .card .hov b{color:var(--acc);font-size:13px}
 .card:hover .hov,.card:focus-visible .hov{opacity:1}
 @media(prefers-reduced-motion:reduce){.card .hov{transition:none}}
+.card .plus{position:absolute;top:8px;right:8px;width:34px;height:34px;border-radius:50%;display:grid;place-items:center;background:var(--acc);color:var(--accInk);font-weight:800;font-size:20px;line-height:1;opacity:0;transition:opacity .15s;z-index:2;cursor:pointer}
+.card:hover .plus,.card:focus-within .plus{opacity:1}
+.evo{display:flex;gap:10px;align-items:center;padding:8px;border:1px solid #f5d33b55;border-radius:10px;background:#1d1a08;font-size:13px}
+.evo img{width:44px;height:44px;object-fit:cover;border-radius:6px}
 .card .meta{position:absolute;left:0;right:0;bottom:0;padding:8px 10px;font-size:12px;background:linear-gradient(transparent,#000d);color:#ddd;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .card.job{display:grid;place-items:center;cursor:default;text-align:center;padding:14px;color:var(--mute);font-size:13px}
 .card.job.err{border-color:var(--bad);color:#ffb3b3;cursor:pointer}
@@ -179,6 +183,7 @@ main{padding:18px 20px 40px;display:flex;flex-direction:column;gap:18px}
     </div>
     <div class="btns">
       <button class="pri" id="lbRf">Format / Auflösung ändern</button>
+      <button class="pri" id="lbEvo">Im Chat weiterentwickeln</button>
       <button id="lbUse">Parameter übernehmen</button>
       <button id="lbCopy">Prompt kopieren</button>
       <button id="lbDir">Im Ordner zeigen</button>
@@ -327,6 +332,7 @@ function bind(){
   $("lbCopy").onclick = () => navigator.clipboard.writeText(current?.prompt || "").then(() => $("lbCopy").textContent = "Kopiert", () => {});
   $("lbDir").onclick = () => current && D.shell.showItemInFolder(current._dir + "\\" + current.file).catch(e => banner(e.message));
   $("lbUse").onclick = useParams;
+  $("lbEvo").onclick = () => current && evolveFrom(current);
   $("imp").onclick = () => $("impFile").click();
   $("impFile").onchange = e => { importFiles([...e.target.files]); e.target.value = ""; };
   $("lbRf").onclick = openReformat;
@@ -386,7 +392,8 @@ async function generate(){
   banner("");
   const prompt = $("prompt").value.trim();
   if (!prompt) { banner("Bitte zuerst einen Prompt eingeben."); $("prompt").focus(); return; }
-  await runJob({ skill: st.skill && prompt === st.skill.prompt ? st.skill.name : null, prompt, model: st.model, res: st.res, ratio: st.ratio, fmt: st.fmt, refs: st.refs.slice(), cost: credits() });
+  const evo = st.evolve ? { parent: st.evolve.id, version: (st.evolve.version || 1) + 1 } : {};
+  await runJob({ skill: st.skill && prompt === st.skill.prompt ? st.skill.name : null, prompt, model: st.model, res: st.res, ratio: st.ratio, fmt: st.fmt, refs: st.refs.slice(), cost: credits(), extra: evo });
 }
 async function runJob(job){
   { const why = await dirOk(); if (why) { banner(`Bilderordner ${S.imageDir} nicht erreichbar (${why}). Läuft Google Drive? Es wurde nichts generiert.`); return; } }
@@ -492,8 +499,9 @@ const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting
 function cardFor(m){
   const b = document.createElement("button"); b.type = "button"; b.className = "card";
   const k = kindOf(m);
-  b.innerHTML = `<img alt="">${k.badge ? `<span class="badge">${esc(k.badge)}</span>` : ""}<div class="meta">${esc(m.label || m.prompt)}</div><div class="hov">${k.lines.map((l, i) => i ? `<span>${esc(l)}</span>` : `<b>${esc(l)}</b>`).join("")}</div>`;
-  b._m = m; b.onclick = () => openLight(m);
+  b.innerHTML = `<img alt="">${k.badge ? `<span class="badge">${esc(k.badge)}</span>` : ""}<div class="meta">${esc(m.label || m.prompt)}</div><span class="plus" role="button" tabindex="0" title="Im Chat weiterentwickeln" aria-label="Im Chat weiterentwickeln">+</span><div class="hov">${k.lines.map((l, i) => i ? `<span>${esc(l)}</span>` : `<b>${esc(l)}</b>`).join("")}</div>`;
+  b._m = m; b.onclick = e => { if (e.target.closest(".plus")) { e.stopPropagation(); evolveFrom(m); } else openLight(m); };
+  b.querySelector(".plus").onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); evolveFrom(m); } };
   io.observe(b); return b;
 }
 async function loadThumb(card){
@@ -637,23 +645,25 @@ async function initBuilder(){
   $("sendRefs").disabled = !imgOk; $("sendRefs").parentElement.title = imgOk ? "" : "Bilder an Claude sind hier nicht verfügbar";
   $("bSend").onclick = sendBuilder;
   $("bIn").onkeydown = e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendBuilder(); } };
-  $("bReset").onclick = () => { ctl?.abort(); chat = []; renderChat(); };
+  $("bReset").onclick = () => { ctl?.abort(); chat = []; st.evolve = null; renderChat(); };
   $("skill").onchange = () => { chat = []; renderChat(); };
 }
 function finalOf(t){ const m = String(t || "").match(/<prompt>\s*([\s\S]*?)\s*<\/prompt>/i); return m ? m[1].trim() : null; }
 function renderChat(streaming){
   const box = $("chat");
-  if (!chat.length && !streaming) { box.innerHTML = `<div class="hint" id="bHint">Beschreib kurz, was du brauchst. Claude baut daraus mit dem gewählten Skill den Prompt.</div>`; return; }
-  box.innerHTML = chat.map((m, i) => {
+  const evoHtml = st.evolve ? `<div class="evo"><img id="evoImg" alt=""><div><strong>Weiterentwicklung von ${esc(st.evolve.id)}</strong><br>Bild ist als Referenz gesetzt und geht an Claude mit. Was soll anders werden?</div></div>` : "";
+  if (!chat.length && !streaming) { box.innerHTML = evoHtml + `<div class="hint" id="bHint">${st.evolve ? "Zum Beispiel: Hintergrund wärmer, Produkt etwas größer." : "Beschreib kurz, was du brauchst. Claude baut daraus mit dem gewählten Skill den Prompt."}</div>`; evoThumb(); return; }
+  box.innerHTML = evoHtml + chat.map((m, i) => {
     if (m.role === "user") return `<div class="msg u">${esc(m.content)}</div>`;
     const fin = finalOf(m.content), rest = String(m.content).replace(/<prompt>[\s\S]*?<\/prompt>/i, "").trim();
-    return `<div class="msg a">${esc(rest)}${fin ? `<span class="final">${esc(fin)}</span><button class="pri take" data-i="${i}">Ins Prompt-Feld</button>` : ""}</div>`;
+    return `<div class="msg a">${esc(rest)}${fin ? `<span class="final">${esc(fin)}</span><button class="pri take" data-i="${i}">Ins Prompt-Feld</button> <button class="take go" data-i="${i}">Direkt generieren</button>` : ""}</div>`;
   }).join("") + (streaming ? `<div class="msg a" id="live">${esc(streaming)}</div>` : "");
   box.querySelectorAll(".take").forEach(b => b.onclick = () => {
     const fin = finalOf(chat[+b.dataset.i].content);
     $("prompt").value = fin; st.skill = { name: skills[+$("skill").value]?.name || null, prompt: fin };
-    $("prompt").focus();
+    if (b.classList.contains("go")) generate(); else $("prompt").focus();
   });
+  evoThumb();
   box.scrollTop = box.scrollHeight;
 }
 async function sendBuilder(){
@@ -672,7 +682,12 @@ Aktuelle Einstellungen der App: Modell ${m.label}, Auflösung ${st.res}, Seitenv
 Seitenverhältnis und Auflösung stellt die App selbst ein; nenne sie im Prompt nur, wenn der Skill es verlangt.
 Antworte auf Deutsch. Den fertigen Bild-Prompt gibst du in der Sprache aus, die der Skill vorsieht, genau einmal zwischen <prompt> und </prompt>.
 Fehlt dir etwas Wesentliches, stell höchstens zwei kurze Rückfragen und gib dann noch keinen <prompt>-Block aus.
-
+${st.evolve ? `
+WEITERENTWICKLUNG: Bob entwickelt ein bestehendes Bild weiter. Es ist als Referenzbild 1 geladen${$("sendRefs").checked ? " und hängt dieser Nachricht an" : ""} und wird beim Generieren als Vorlage mitgeschickt.
+Bisheriger Prompt dieses Bildes:
+"""${st.evolve.prompt}"""
+Schreib den neuen Prompt so, dass er auf dem Referenzbild aufbaut (Motiv, Komposition, Licht und Stil bleiben, soweit Bob nichts anderes will) und nur die gewünschten Änderungen klar benennt.
+` : ""}
 ===== SKILL: ${sk.name} =====
 ${skill}
 ===== ENDE SKILL =====`;
@@ -821,14 +836,15 @@ function kindOf(m){
   const op = m.op || (m.mode === "reformat" ? "reformat" : "");
   const model = S.models[m.model]?.label || ({ "topaz/image-upscale": "Topaz", "ideogram/v3-reframe": "Ideogram", zuschnitt: "lokal", import: "Import" })[m.model] || m.model || "?";
   const badge = op === "import" ? "Import" : /^upscale-(\d)x$/.test(op) ? `Topaz ${op.match(/\d/)[0]}×` : op === "crop" ? "Zuschnitt" : op === "reframe" ? "Erweitert" : op === "reformat" ? "Umformatiert" : "";
-  const title = badge || "Generiert";
+  const vb = m.version > 1 ? `v${m.version}` : "";
+  const title = badge || (vb ? `Weiterentwicklung ${vb}` : "Generiert");
   const lines = [title, `Modell: ${model}`];
   if (m.aspect_ratio) lines.push(`Format: ${m.aspect_ratio}`);
   if (m.resolution) lines.push(`Größe: ${m.resolution}`);
   lines.push(`Credits: ${m.creditsConsumed ?? 0}`);
   if (m.created) lines.push(new Date(m.created).toLocaleString("de-DE", { dateStyle: "short", timeStyle: "short" }));
   if (m.parent || m.source) lines.push("aus einem anderen Bild abgeleitet");
-  return { badge, lines };
+  return { badge: [badge, vb].filter(Boolean).join(" · "), lines };
 }
 function ratioOf(w, h){
   const list = ["1:1","4:5","5:4","3:4","4:3","2:3","3:2","9:16","16:9","21:9","1:4","4:1","1:8","8:1"];
@@ -852,6 +868,29 @@ async function importFiles(files){
     } catch(e){ failCard(card, e); }
   }
   if (first) openLight(first);
+}
+
+// ---------- Bild im Chat weiterentwickeln ----------
+async function evolveFrom(m){
+  $("light").classList.remove("on");
+  ctl?.abort(); chat = [];
+  st.evolve = m;
+  if (S.models[m.model]) st.model = m.model;
+  if (/^\dK$/.test(m.resolution || "")) st.res = m.resolution;
+  if (m.aspect_ratio && S.models[st.model].ratios.includes(m.aspect_ratio)) st.ratio = m.aspect_ratio;
+  if (m.output_format) st.fmt = m.output_format;
+  $("prompt").value = m.prompt || "";
+  st.refs = [];
+  try { const f = await fileFrom(`${m._dir}\\${m.file}`); st.refs.push({ file: f, url: URL.createObjectURL(f) }); } catch(e){ banner("Bild konnte nicht geladen werden: " + e.message); }
+  if (!$("sendRefs").disabled) $("sendRefs").checked = true;
+  buildControls(); renderChat();
+  $("builder").scrollIntoView({ behavior: "smooth", block: "start" });
+  $("bIn").focus();
+}
+async function evoThumb(){
+  const el = document.getElementById("evoImg"); if (!el || !st.evolve) return;
+  const m = st.evolve;
+  try { el.src = await dataUrl(`${m._dir}\\${m.thumb || m.file}`); } catch {}
 }
 }
 </script>

@@ -54,6 +54,11 @@ main{padding:18px 20px 40px;display:flex;flex-direction:column;gap:18px}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px}
 .card{position:relative;border-radius:12px;overflow:hidden;background:var(--p);border:1px solid var(--line);aspect-ratio:1;cursor:pointer;padding:0}
 .card img{width:100%;height:100%;object-fit:cover;display:block}
+.card .badge{position:absolute;top:8px;left:8px;padding:3px 8px;border-radius:999px;font-size:11px;font-weight:600;background:#000b;color:var(--acc);border:1px solid #f5d33b55}
+.card .hov{position:absolute;inset:0;padding:12px;background:#000c;color:#eee;font-size:12px;line-height:1.5;text-align:left;opacity:0;transition:opacity .15s;display:flex;flex-direction:column;justify-content:flex-end;gap:2px;pointer-events:none}
+.card .hov b{color:var(--acc);font-size:13px}
+.card:hover .hov,.card:focus-visible .hov{opacity:1}
+@media(prefers-reduced-motion:reduce){.card .hov{transition:none}}
 .card .meta{position:absolute;left:0;right:0;bottom:0;padding:8px 10px;font-size:12px;background:linear-gradient(transparent,#000d);color:#ddd;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .card.job{display:grid;place-items:center;cursor:default;text-align:center;padding:14px;color:var(--mute);font-size:13px}
 .card.job.err{border-color:var(--bad);color:#ffb3b3;cursor:pointer}
@@ -101,6 +106,8 @@ main{padding:18px 20px 40px;display:flex;flex-direction:column;gap:18px}
     <div class="brand">Nano<b>bob</b></div>
     <div class="sp"></div>
     <div class="credits">Guthaben <strong id="cr">…</strong> Credits</div>
+    <button id="imp" title="Eigene Bilder in die Galerie holen, z. B. zum Hochskalieren">Bild importieren</button>
+    <input type="file" id="impFile" accept="image/png,image/jpeg,image/webp" multiple hidden>
     <button id="refresh" title="Galerie und Guthaben neu laden">Neu laden</button>
   </div>
   <div class="wrap">
@@ -320,6 +327,8 @@ function bind(){
   $("lbCopy").onclick = () => navigator.clipboard.writeText(current?.prompt || "").then(() => $("lbCopy").textContent = "Kopiert", () => {});
   $("lbDir").onclick = () => current && D.shell.showItemInFolder(current._dir + "\\" + current.file).catch(e => banner(e.message));
   $("lbUse").onclick = useParams;
+  $("imp").onclick = () => $("impFile").click();
+  $("impFile").onchange = e => { importFiles([...e.target.files]); e.target.value = ""; };
   $("lbRf").onclick = openReformat;
   $("rfGo").onclick = startReformat;
   $("rfNo").onclick = () => $("reformat").classList.remove("on");
@@ -482,7 +491,8 @@ async function loadGallery(){
 const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { io.unobserve(e.target); loadThumb(e.target); } }), { rootMargin: "400px" });
 function cardFor(m){
   const b = document.createElement("button"); b.type = "button"; b.className = "card";
-  b.innerHTML = `<img alt=""><div class="meta">${esc(m.label || m.prompt)}</div>`;
+  const k = kindOf(m);
+  b.innerHTML = `<img alt="">${k.badge ? `<span class="badge">${esc(k.badge)}</span>` : ""}<div class="meta">${esc(m.label || m.prompt)}</div><div class="hov">${k.lines.map((l, i) => i ? `<span>${esc(l)}</span>` : `<b>${esc(l)}</b>`).join("")}</div>`;
   b._m = m; b.onclick = () => openLight(m);
   io.observe(b); return b;
 }
@@ -805,6 +815,44 @@ async function cropTo(){
   } catch(e){ failCard(card, e); }
 }
 
+
+// ---------- Markierung und Import ----------
+function kindOf(m){
+  const op = m.op || (m.mode === "reformat" ? "reformat" : "");
+  const model = S.models[m.model]?.label || ({ "topaz/image-upscale": "Topaz", "ideogram/v3-reframe": "Ideogram", zuschnitt: "lokal", import: "Import" })[m.model] || m.model || "?";
+  const badge = op === "import" ? "Import" : /^upscale-(\d)x$/.test(op) ? `Topaz ${op.match(/\d/)[0]}×` : op === "crop" ? "Zuschnitt" : op === "reframe" ? "Erweitert" : op === "reformat" ? "Umformatiert" : "";
+  const title = badge || "Generiert";
+  const lines = [title, `Modell: ${model}`];
+  if (m.aspect_ratio) lines.push(`Format: ${m.aspect_ratio}`);
+  if (m.resolution) lines.push(`Größe: ${m.resolution}`);
+  lines.push(`Credits: ${m.creditsConsumed ?? 0}`);
+  if (m.created) lines.push(new Date(m.created).toLocaleString("de-DE", { dateStyle: "short", timeStyle: "short" }));
+  if (m.parent || m.source) lines.push("aus einem anderen Bild abgeleitet");
+  return { badge, lines };
+}
+function ratioOf(w, h){
+  const list = ["1:1","4:5","5:4","3:4","4:3","2:3","3:2","9:16","16:9","21:9","1:4","4:1","1:8","8:1"];
+  let best = "1:1", d = 9;
+  for (const r of list) { const [a, b] = r.split(":").map(Number), x = Math.abs(Math.log((w / h) / (a / b))); if (x < d) { d = x; best = r; } }
+  return d < 0.03 ? best : `${w}:${h}`;
+}
+async function importFiles(files){
+  const why = await dirOk(); if (why) { banner(`Bilderordner ${S.imageDir} nicht erreichbar (${why}).`); return; }
+  let first = null;
+  for (const f of files) {
+    if (!/^image\/(png|jpeg|webp)$/.test(f.type)) { banner(`${f.name}: nur PNG, JPG oder WEBP.`); continue; }
+    const { card } = jobCard(`Importiere ${f.name} …`);
+    try {
+      const url = URL.createObjectURL(f), img = new Image(); img.src = url; await img.decode(); URL.revokeObjectURL(url);
+      const w = img.naturalWidth, h = img.naturalHeight, ext = f.type.split("/")[1].replace("jpeg", "jpg");
+      const bytes = new Uint8Array(await f.arrayBuffer());
+      let bin = ""; for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+      const meta = await saveDerived(btoa(bin), stamp().base, ext, { model: "import", op: "import", prompt: f.name, originalName: f.name, aspect_ratio: ratioOf(w, h), resolution: `${w}×${h}`, output_format: ext === "jpg" ? "jpg" : "png", creditsConsumed: 0 }, card);
+      meta._w = w; meta._h = h; first = first || meta;
+    } catch(e){ failCard(card, e); }
+  }
+  if (first) openLight(first);
+}
 }
 </script>
 </body>

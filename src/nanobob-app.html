@@ -65,6 +65,9 @@ main{padding:18px 20px 40px;display:flex;flex-direction:column;gap:18px}
 .evo img{width:44px;height:44px;object-fit:cover;border-radius:6px}
 .card .meta{position:absolute;left:0;right:0;bottom:0;padding:8px 10px;font-size:12px;background:linear-gradient(transparent,#000d);color:#ddd;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .card.job{display:grid;place-items:center;cursor:default;text-align:center;padding:14px;color:var(--mute);font-size:13px}
+.card.job .xc{position:absolute;top:6px;right:6px;background:rgba(0,0,0,.55);color:#fff;border:1px solid var(--line,#444);border-radius:6px;font-size:12px;padding:3px 8px;cursor:pointer}
+.card.job .xc:hover{background:var(--bad);border-color:var(--bad)}
+.card.job{position:relative}
 .card.job.err{border-color:var(--bad);color:#ffb3b3;cursor:pointer}
 .spin{width:28px;height:28px;border-radius:50%;border:3px solid #333;border-top-color:var(--acc);animation:r 1s linear infinite;margin:0 auto 8px}
 @keyframes r{to{transform:rotate(360deg)}}
@@ -398,6 +401,23 @@ async function generate(){
   const evo = st.evolve ? { parent: st.evolve.id, version: (st.evolve.version || 1) + 1 } : {};
   await runJob({ skill: st.skill && prompt === st.skill.prompt ? st.skill.name : null, prompt, model: st.model, res: st.res, ratio: st.ratio, fmt: st.fmt, refs: st.refs.slice(), cost: credits(), extra: evo });
 }
+// ---------- Abbrechen ----------
+const CANCEL = "__abgebrochen__";
+function cancelable(card){
+  const c = { off: false, task: false, wake: null };
+  const b = document.createElement("button"); b.className = "xc"; b.type = "button";
+  b.textContent = "✕ Abbrechen";
+  b.onclick = async e => {
+    e.stopPropagation();
+    if (c.task && !(await ask("Der Auftrag liegt schon bei KIE, die Credits sind bereits abgebucht und kommen nicht zurück. Trotzdem abbrechen? Das Ergebnis wird dann nicht gespeichert."))) return;
+    c.off = true; card.remove(); c.wake?.();
+  };
+  card.append(b);
+  c.setTask = () => { c.task = true; b.title = "Credits sind schon abgebucht. Abbrechen verwirft nur das Ergebnis."; };
+  c.chk = () => { if (c.off) throw new Error(CANCEL); };
+  c.sleep = ms => new Promise(r => { const t = setTimeout(r, ms); c.wake = () => { clearTimeout(t); r(); }; }).then(c.chk);
+  return c;
+}
 async function runJob(job){
   { const why = await dirOk(); if (why) { banner(`Bilderordner ${S.imageDir} nicht erreichbar (${why}). Läuft Google Drive? Es wurde nichts generiert.`); return; } }
   if (S.models[job.model]?.pngOnly) job.fmt = "png";
@@ -408,6 +428,7 @@ async function runJob(job){
   card.innerHTML = `<div><div class="spin"></div><div class="jt">Lade Referenzen hoch …</div></div>`;
   $("grid").prepend(card); $("empty").hidden = true;
   const say = t => card.querySelector(".jt").textContent = t;
+  const cx = cancelable(card);
   try {
     const dir = `${S.imageDir}\\${job.month}`;
     await D.fs.mkdir(dir + "\\refs", { recursive: true });
@@ -417,17 +438,20 @@ async function runJob(job){
       const p = `${dir}\\refs\\${job.base}_ref${i+1}.${ext}`;
       await D.fs.writeFile(p, new Uint8Array(await f.arrayBuffer()));
       refPaths.push(`refs\\${job.base}_ref${i+1}.${ext}`);
+      cx.chk();
       say(`Lade Referenz ${i+1}/${job.refs.length} hoch …`);
       const up = await curl(`-X POST -F ${q("file=@" + p)} -F "uploadPath=nanobob" -F ${q("fileName=" + job.base + "_ref" + (i+1) + "." + ext)} ${q(UPLOAD)}`, 120000);
       refUrls.push(up.downloadUrl);
     }
+    cx.chk();
     say("Auftrag wird angelegt …");
     const t = await api("POST", "/jobs/createTask", taskBody(job.model, { prompt, refUrls, ratio: job.ratio, res: job.res, fmt: job.fmt }));
     const taskId = t.taskId, t0 = Date.now();
+    cx.setTask();
     let rec;
     for (;;) {
       const el = (Date.now() - t0) / 1000;
-      await new Promise(r => setTimeout(r, el < 30 ? 3000 : el < 120 ? 5000 : 10000));
+      await cx.sleep(el < 30 ? 3000 : el < 120 ? 5000 : 10000);
       if (Date.now() - t0 > 600000) throw new Error("Abbruch nach 10 Minuten ohne Ergebnis. taskId " + taskId);
       rec = await api("GET", "/jobs/recordInfo?taskId=" + encodeURIComponent(taskId));
       say(`${({waiting:"Wartet",queuing:"In der Warteschlange",generating:"Generiert"})[rec.state] || rec.state} … ${Math.round((Date.now()-t0)/1000)} s`);
@@ -436,6 +460,7 @@ async function runJob(job){
     }
     const url = JSON.parse(rec.resultJson || "{}").resultUrls?.[0];
     if (!url) throw new Error("KIE hat keine Bild-URL geliefert.");
+    cx.chk();
     say("Speichere …");
     const file = `${job.base}.${job.fmt}`, out = `${dir}\\${file}`;
     if (!(await download(url, out))) {
@@ -452,6 +477,10 @@ async function runJob(job){
     card.replaceWith(cardFor(meta));
     refreshCredits();
   } catch(e) {
+    if (cx.off) {
+      for (let i = 0; i < job.refs.length; i++) D.fs.rm(`${S.imageDir}\\${job.month}\\refs\\${job.base}_ref${i+1}.${job.refs[i].file.type.split("/")[1].replace("jpeg","jpg")}`, { force: true }).catch(()=>{});
+      refreshCredits(); return;
+    }
     card.classList.add("err");
     card.innerHTML = `<div><strong>Fehlgeschlagen</strong><br>${esc(e.message)}<br><small>Klicken zum Ausblenden</small></div>`;
     card.onclick = () => card.remove();
@@ -768,13 +797,15 @@ async function saveDerived(src, base, ext, extra, card){
 }
 async function runTool(model, input, label, extra){
   const { card, say } = jobCard(label + " …");
+  const cx = cancelable(card);
   try {
     say("Auftrag wird angelegt …");
     const t = await api("POST", "/jobs/createTask", { model, input });
+    cx.setTask();
     const t0 = Date.now(); let rec;
     for (;;) {
       const el = (Date.now() - t0) / 1000;
-      await new Promise(r => setTimeout(r, el < 30 ? 3000 : el < 120 ? 5000 : 10000));
+      await cx.sleep(el < 30 ? 3000 : el < 120 ? 5000 : 10000);
       if (Date.now() - t0 > 600000) throw new Error("Abbruch nach 10 Minuten. taskId " + t.taskId);
       rec = await api("GET", "/jobs/recordInfo?taskId=" + encodeURIComponent(t.taskId));
       say(`${label}: ${({waiting:"wartet",queuing:"Warteschlange",generating:"läuft"})[rec.state] || rec.state} … ${Math.round(el)} s`);
@@ -783,10 +814,11 @@ async function runTool(model, input, label, extra){
     }
     const url = JSON.parse(rec.resultJson || "{}").resultUrls?.[0];
     if (!url) throw new Error("KIE hat keine Bild-URL geliefert.");
+    cx.chk();
     say("Speichere …");
     const ext = (url.split("?")[0].match(/\.(png|jpe?g|webp)$/i)?.[1] || "png").toLowerCase().replace("jpeg","jpg");
     await saveDerived(url, stamp().base, ext, { ...extra, model, taskId: t.taskId, resultUrl: url, creditsConsumed: rec.creditsConsumed ?? extra.creditsConsumed });
-  } catch(e){ failCard(card, e); }
+  } catch(e){ if (!cx.off) failCard(card, e); }
   refreshCredits();
 }
 async function preflight(cost, what){

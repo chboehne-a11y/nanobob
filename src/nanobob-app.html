@@ -73,6 +73,8 @@ main{padding:18px 20px 40px;display:flex;flex-direction:column;gap:18px}
 .lb .side p{margin:0;font-size:14px;white-space:pre-wrap;overflow-wrap:anywhere}
 .kv{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;font-size:13px;color:var(--mute)}
 .kv span:nth-child(even){color:var(--ink);overflow-wrap:anywhere}
+.tools{border-top:1px solid var(--line);padding-top:10px;display:flex;flex-direction:column;gap:8px}
+.row2{display:flex;gap:6px;flex-wrap:wrap}.row2 select{width:auto;flex:1;min-width:90px}
 .btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:auto}
 .builder{background:var(--p);border:1px solid var(--line);border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:10px}
 .bhead{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
@@ -162,6 +164,12 @@ main{padding:18px 20px 40px;display:flex;flex-direction:column;gap:18px}
   <div class="side">
     <p id="lbPrompt"></p>
     <div class="kv" id="lbKv"></div>
+    <div class="tools">
+      <span class="l">Nachbearbeiten (neues Bild, Original bleibt)</span>
+      <div class="row2"><button id="up2">Hochskalieren 2×</button><button id="up4">Hochskalieren 4×</button></div>
+      <div class="row2"><select id="fmtTo" aria-label="Neues Format"></select><button id="doCrop">Zuschneiden</button><button id="doExt">Erweitern</button></div>
+      <div class="hint" id="toolHint"></div>
+    </div>
     <div class="btns">
       <button class="pri" id="lbRf">Format / Auflösung ändern</button>
       <button id="lbUse">Parameter übernehmen</button>
@@ -316,6 +324,10 @@ function bind(){
   $("rfGo").onclick = startReformat;
   $("rfNo").onclick = () => $("reformat").classList.remove("on");
   $("reformat").onclick = e => { if (e.target.id === "reformat") $("reformat").classList.remove("on"); };
+  $("fmtTo").innerHTML = ["1:1","4:5","5:4","3:4","4:3","2:3","3:2","9:16","16:9","21:9"].map(r => `<option>${r}</option>`).join("");
+  $("fmtTo").onchange = toolHint;
+  $("up2").onclick = () => upscale(2); $("up4").onclick = () => upscale(4);
+  $("doCrop").onclick = cropTo; $("doExt").onclick = extendTo;
 }
 async function dirOk(){
   try { const s = await D.fs.stat(S.imageDir); return s.isDirectory ? null : "ist kein Ordner"; }
@@ -489,7 +501,7 @@ async function openLight(m){
     ["Credits", m.creditsConsumed], ["Referenzen", (m.refs||[]).length], ["Erstellt", new Date(m.created).toLocaleString("de-DE")], ["Datei", m.file]];
   if (m.source) rows.push(["Umformatiert aus", m.source]);
   $("lbKv").innerHTML = rows.map(([k,v]) => `<span>${esc(k)}</span><span>${esc(v)}</span>`).join("");
-  $("lbImg").src = ""; $("light").classList.add("on");
+  $("lbImg").src = ""; $("light").classList.add("on"); toolHint();
   try { $("lbImg").src = await dataUrl(`${m._dir}\\${m.file}`); } catch(e){ $("lbImg").alt = "Bild nicht gefunden: " + e.message; }
 }
 async function useParams(){
@@ -668,6 +680,131 @@ ${skill}
     $("bIn").value = text;
   } finally { busy = false; $("bSend").disabled = false; }
 }
+
+// ---------- Nachbearbeiten: Hochskalieren, Zuschneiden, Erweitern ----------
+const REFRAME = { "1:1": "square_hd", "4:3": "landscape_4_3", "16:9": "landscape_16_9", "3:4": "portrait_4_3", "9:16": "portrait_16_9" };
+async function imgOf(m){
+  const img = new Image(); img.src = await dataUrl(`${m._dir}\\${m.file}`); await img.decode();
+  m._w = img.naturalWidth; m._h = img.naturalHeight; return img;
+}
+async function toolHint(){
+  const m = current; if (!m) return;
+  const r = $("fmtTo").value, ext = !!REFRAME[r];
+  $("doExt").disabled = !ext;
+  if (!m._w) { try { await imgOf(m); } catch {} }
+  const long = Math.max(m._w || 0, m._h || 0);
+  const c2 = topazCost(long * 2), c4 = topazCost(long * 4);
+  $("up2").textContent = `Hochskalieren 2× (${c2} Cr.)`; $("up4").textContent = `Hochskalieren 4× (${c4} Cr.)`;
+  $("up4").disabled = long * 4 > 20000; $("up2").disabled = long * 2 > 20000;
+  $("toolHint").textContent = `Aktuell ${m._w || "?"}×${m._h || "?"} px. Zuschneiden: gratis, pixelgenau, Ränder fallen weg. Erweitern Ideogram: ca. ${S.tools?.reframe ?? 7} Credits, hält das Original eher${ext ? "" : " (nur 1:1, 4:3, 3:4, 16:9, 9:16)"}. Neu zeichnen mit Nano Banana: Knopf „Format / Auflösung ändern“.`;
+}
+function topazCost(outLong){ const t = S.tools?.topaz || { upTo2K: 10, upTo4K: 20 }; return outLong <= 2048 ? t.upTo2K : t.upTo4K; }
+async function uploadLocal(path, name){
+  let p = path;
+  const st0 = await D.fs.stat(path);
+  if (st0.size > 9.5e6) {
+    const img = new Image(); img.src = await dataUrl(path); await img.decode();
+    const c = document.createElement("canvas"); c.width = img.naturalWidth; c.height = img.naturalHeight;
+    c.getContext("2d").drawImage(img, 0, 0);
+    p = `${TMP}\\nanobob-up-${Date.now()}.jpg`;
+    await D.fs.writeFile(p, c.toDataURL("image/jpeg", .95).split(",")[1], "base64");
+    name = name.replace(/\.\w+$/, ".jpg");
+  }
+  try { return (await curl(`-X POST -F ${q("file=@" + p)} -F "uploadPath=nanobob" -F ${q("fileName=" + name)} ${q(UPLOAD)}`, 180000)).downloadUrl; }
+  finally { if (p !== path) D.fs.rm(p, { force: true }).catch(()=>{}); }
+}
+function jobCard(text){
+  const card = document.createElement("div"); card.className = "card job";
+  card.innerHTML = `<div><div class="spin"></div><div class="jt"></div></div>`;
+  card.querySelector(".jt").textContent = text;
+  $("grid").prepend(card); $("empty").hidden = true;
+  return { card, say: t => card.querySelector(".jt").textContent = t };
+}
+function failCard(card, e){
+  card.classList.add("err");
+  card.innerHTML = `<div><strong>Fehlgeschlagen</strong><br>${esc(e.message || e)}<br><small>Klicken zum Ausblenden</small></div>`;
+  card.onclick = () => card.remove();
+}
+async function saveDerived(src, base, ext, extra, card){
+  const dir = `${S.imageDir}\\${base.slice(0,7)}`;
+  await D.fs.mkdir(dir, { recursive: true });
+  const file = `${base}.${ext}`;
+  if (typeof src === "string") { if (!(await download(src, `${dir}\\${file}`))) { const t = await api("POST", "/common/download-url", { url: src }); if (!(await download(t, `${dir}\\${file}`))) throw new Error("Download fehlgeschlagen: " + src); } }
+  else await D.fs.writeFile(`${dir}\\${file}`, src, "base64");
+  const thumb = await makeThumb(`${dir}\\${file}`, `${dir}\\${base}_thumb.jpg`);
+  const meta = { id: base, created: new Date().toISOString(), file, thumb: thumb ? `${base}_thumb.jpg` : null, refs: [], ...extra };
+  await D.fs.writeFile(`${dir}\\${base}.json`, JSON.stringify(meta, null, 2), "utf8");
+  meta._dir = dir; items.unshift(meta); card.replaceWith(cardFor(meta));
+  return meta;
+}
+async function runTool(model, input, label, extra){
+  const { card, say } = jobCard(label + " …");
+  try {
+    say("Auftrag wird angelegt …");
+    const t = await api("POST", "/jobs/createTask", { model, input });
+    const t0 = Date.now(); let rec;
+    for (;;) {
+      const el = (Date.now() - t0) / 1000;
+      await new Promise(r => setTimeout(r, el < 30 ? 3000 : el < 120 ? 5000 : 10000));
+      if (Date.now() - t0 > 600000) throw new Error("Abbruch nach 10 Minuten. taskId " + t.taskId);
+      rec = await api("GET", "/jobs/recordInfo?taskId=" + encodeURIComponent(t.taskId));
+      say(`${label}: ${({waiting:"wartet",queuing:"Warteschlange",generating:"läuft"})[rec.state] || rec.state} … ${Math.round(el)} s`);
+      if (rec.state === "success") break;
+      if (rec.state === "fail") throw new Error("KIE: " + (rec.failMsg || "fehlgeschlagen") + (rec.failCode ? ` (${rec.failCode})` : ""));
+    }
+    const url = JSON.parse(rec.resultJson || "{}").resultUrls?.[0];
+    if (!url) throw new Error("KIE hat keine Bild-URL geliefert.");
+    say("Speichere …");
+    const ext = (url.split("?")[0].match(/\.(png|jpe?g|webp)$/i)?.[1] || "png").toLowerCase().replace("jpeg","jpg");
+    await saveDerived(url, stamp().base, ext, { ...extra, model, taskId: t.taskId, resultUrl: url, creditsConsumed: rec.creditsConsumed ?? extra.creditsConsumed });
+  } catch(e){ failCard(card, e); }
+  refreshCredits();
+}
+async function preflight(cost, what){
+  const why = await dirOk(); if (why) { banner(`Bilderordner ${S.imageDir} nicht erreichbar (${why}).`); return false; }
+  if (cost > S.confirmAboveCredits && !(await ask(`${what} kostet ${cost} Credits. Deine Schwelle liegt bei ${S.confirmAboveCredits}.`))) return false;
+  return true;
+}
+const baseMeta = m => ({ parent: m.id, prompt: m.prompt, output_format: m.output_format, skill: m.skill || null });
+async function upscale(f){
+  const m = current; if (!m) return;
+  if (!m._w) await imgOf(m);
+  const cost = topazCost(Math.max(m._w, m._h) * f);
+  if (!(await preflight(cost, `Hochskalieren ${f}×`))) return;
+  $("light").classList.remove("on");
+  const { card, say } = jobCard(`Lade Bild hoch …`);
+  let url; try { url = await uploadLocal(`${m._dir}\\${m.file}`, m.file); } catch(e){ failCard(card, e); return; }
+  card.remove();
+  runTool("topaz/image-upscale", { image_url: url, upscale_factor: String(f) }, `Hochskalieren ${f}×`,
+    { ...baseMeta(m), op: `upscale-${f}x`, aspect_ratio: m.aspect_ratio, resolution: `${m._w * f}×${m._h * f}`, creditsConsumed: cost });
+}
+async function extendTo(){
+  const m = current, r = $("fmtTo").value; if (!m || !REFRAME[r]) return;
+  const cost = S.tools?.reframe ?? 7;
+  if (!(await preflight(cost, `Erweitern auf ${r}`))) return;
+  $("light").classList.remove("on");
+  const { card } = jobCard(`Lade Bild hoch …`);
+  let url; try { url = await uploadLocal(`${m._dir}\\${m.file}`, m.file); } catch(e){ failCard(card, e); return; }
+  card.remove();
+  runTool("ideogram/v3-reframe", { image_url: url, image_size: REFRAME[r], rendering_speed: "BALANCED", style: "AUTO", num_images: "1" }, `Erweitern auf ${r}`,
+    { ...baseMeta(m), op: "reframe", aspect_ratio: r, resolution: "Ideogram", creditsConsumed: cost });
+}
+async function cropTo(){
+  const m = current, r = $("fmtTo").value; if (!m) return;
+  const why = await dirOk(); if (why) { banner(`Bilderordner ${S.imageDir} nicht erreichbar (${why}).`); return; }
+  $("light").classList.remove("on");
+  const { card } = jobCard(`Schneide auf ${r} zu …`);
+  try {
+    const img = await imgOf(m), [a, b] = r.split(":").map(Number), W = img.naturalWidth, H = img.naturalHeight;
+    let w = W, h = H; if (W / H > a / b) w = Math.round(H * a / b); else h = Math.round(W * b / a);
+    const c = document.createElement("canvas"); c.width = w; c.height = h;
+    c.getContext("2d").drawImage(img, Math.round((W - w) / 2), Math.round((H - h) / 2), w, h, 0, 0, w, h);
+    const png = /png$/i.test(m.file);
+    const b64 = c.toDataURL(png ? "image/png" : "image/jpeg", .95).split(",")[1];
+    await saveDerived(b64, stamp().base, png ? "png" : "jpg", { ...baseMeta(m), model: "zuschnitt", op: "crop", aspect_ratio: r, resolution: `${w}×${h}`, creditsConsumed: 0 }, card);
+  } catch(e){ failCard(card, e); }
+}
+
 }
 </script>
 </body>

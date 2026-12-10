@@ -181,6 +181,7 @@ main{padding:18px 20px 40px;display:flex;flex-direction:column;gap:18px}
     <div class="tools">
       <span class="l">Nachbearbeiten (neues Bild, Original bleibt)</span>
       <div class="row2"><button id="up2">Hochskalieren 2×</button><button id="up4">Hochskalieren 4×</button></div>
+      <div class="row2"><button id="doLayers" title="Nano Banana 3 Layer Decomposition: Hintergrund plus je Bildelement eine transparente PNG-Ebene">In Ebenen zerlegen</button></div>
       <div class="row2"><select id="fmtTo" aria-label="Neues Format"></select><button id="doCrop">Zuschneiden</button><button id="doExt">Erweitern</button></div>
       <div class="hint" id="toolHint"></div>
     </div>
@@ -205,6 +206,9 @@ const DEF = {
       ratios: ["auto","1:1","4:5","5:4","3:4","4:3","2:3","3:2","9:16","16:9","21:9","1:4","4:1","1:8","8:1"] },
     "nano-banana-pro": { label: "Nano Banana Pro", credits: {"1K":18,"2K":18,"4K":24}, maxRefs: 8,
       ratios: ["auto","1:1","4:5","5:4","3:4","4:3","2:3","3:2","9:16","16:9","21:9"] },
+    "nano-banana-3": { label: "Nano Banana 3", credits: {"1K":4,"2K":6,"4K":9,"8K":18}, maxRefs: 14, kind: "nb3",
+      res: ["1K","2K","4K","8K"], fmts: ["jpg","png"], fmtLabels: { jpg: "Normal (JPG)", png: "Transparent (PNG)" },
+      ratios: ["auto","1:1","4:5","5:4","3:4","4:3","2:3","3:2","9:16","16:9","21:9","1:4","4:1","1:8","8:1"] },
     "gpt-image-2-5-sunburst": { label: "GPT Image 2.5 Sunburst", credits: {"1K":6,"2K":10,"4K":16}, maxRefs: 16, kind: "gpt", pngOnly: true,
       ratios: ["auto","1:1","3:2","2:3","4:3","3:4","16:9","9:16","21:9"] }
   }
@@ -295,12 +299,15 @@ function buildControls(){
   const m = S.models[st.model];
   if (!m.ratios.includes(st.ratio)) st.ratio = "auto";
   if (st.refs.length > m.maxRefs) st.refs.length = m.maxRefs;
-  seg($("res"), ["1K","2K","4K"], "res");
+  const resList = m.res || ["1K","2K","4K"], fmtList = fmtsOf(m);
+  if (!resList.includes(st.res)) st.res = resList.includes("2K") ? "2K" : resList[0];
+  if (!fmtList.includes(st.fmt)) st.fmt = fmtList[0];
+  seg($("res"), resList, "res");
   seg($("ratio"), m.ratios, "ratio");
-  if (m.pngOnly) st.fmt = "png";
-  seg($("fmt"), m.pngOnly ? ["png"] : ["png","jpg"], "fmt", {png:"PNG",jpg:"JPG"});
+  seg($("fmt"), fmtList, "fmt", m.fmtLabels || {png:"PNG",jpg:"JPG"});
   renderRefs(); updateCost();
 }
+function fmtsOf(m){ return m.fmts || (m.pngOnly ? ["png"] : ["png","jpg"]); }
 function credits(){ return S.models[st.model].credits[st.res] ?? 0; }
 function updateCost(){ $("cost").innerHTML = `Kostet <b>${credits()}</b> Credits · ${esc(S.models[st.model].label)} · ${esc(st.res)} · ${esc(st.ratio)}`; }
 function renderRefs(){
@@ -348,6 +355,7 @@ function bind(){
   $("fmtTo").innerHTML = ["1:1","4:5","5:4","3:4","4:3","2:3","3:2","9:16","16:9","21:9"].map(r => `<option>${r}</option>`).join("");
   $("fmtTo").onchange = toolHint;
   $("up2").onclick = () => upscale(2); $("up4").onclick = () => upscale(4);
+  $("doLayers").onclick = () => layers();
   $("doCrop").onclick = cropTo; $("doExt").onclick = extendTo;
 }
 async function dirOk(){
@@ -462,6 +470,8 @@ async function runJob(job){
     if (!url) throw new Error("KIE hat keine Bild-URL geliefert.");
     cx.chk();
     say("Speichere …");
+    const realExt = extOf(url);
+    if (realExt) job.fmt = realExt;
     const file = `${job.base}.${job.fmt}`, out = `${dir}\\${file}`;
     if (!(await download(url, out))) {
       const tmpUrl = await api("POST", "/common/download-url", { url });
@@ -597,9 +607,12 @@ function rfRender(){
     el.innerHTML = values.map(v => `<button type="button" data-v="${esc(v)}" class="${rf[key]===v?"on":""}">${esc(labels?.[v] ?? v)}</button>`).join("");
     el.onclick = e => { const b = e.target.closest("button"); if (!b) return; rf[key] = b.dataset.v; rfRender(); };
   };
-  segRf($("rfRes"), ["1K","2K","4K"], "res");
+  const resList = m.res || ["1K","2K","4K"], fmtList = fmtsOf(m);
+  if (!resList.includes(rf.res)) rf.res = resList.includes("4K") ? "4K" : resList[resList.length - 1];
+  if (!fmtList.includes(rf.fmt)) rf.fmt = fmtList[0];
+  segRf($("rfRes"), resList, "res");
   segRf($("rfRatio"), ratios, "ratio");
-  segRf($("rfFmt"), ["png","jpg"], "fmt", {png:"PNG",jpg:"JPG"});
+  segRf($("rfFmt"), fmtList, "fmt", m.fmtLabels || {png:"PNG",jpg:"JPG"});
   const was = `${rf.src}, ${src.resolution}`;
   $("rfCost").innerHTML = `Bisher ${esc(was)}. Neu ${esc(rf.ratio)}, ${esc(rf.res)}. Kostet <b>${rfCredits()}</b> Credits.`
     + (rf.ratio !== rf.src ? "<br>Der Rand wird passend zum Bild ergänzt, der Bildinhalt soll gleich bleiben." : "");
@@ -607,7 +620,7 @@ function rfRender(){
 function openReformat(){
   const m = current; if (!m) return;
   rf.model = S.models[m.model] ? m.model : st.model;
-  rf.res = ({ "1K": "2K", "2K": "4K" })[m.resolution] || "4K";
+  rf.res = ({ "1K": "2K", "2K": "4K", "4K": "8K" })[m.resolution] || "4K";
   const im = $("lbImg");
   rf.src = (m.aspect_ratio && m.aspect_ratio !== "auto") ? m.aspect_ratio : (nearestRatio(im.naturalWidth, im.naturalHeight) || "1:1");
   rf.ratio = rf.src; rf.fmt = m.output_format || "png";
@@ -795,7 +808,7 @@ async function saveDerived(src, base, ext, extra, card){
   meta._dir = dir; items.unshift(meta); card.replaceWith(cardFor(meta));
   return meta;
 }
-async function runTool(model, input, label, extra){
+async function runTool(model, input, label, extra, multi){
   const { card, say } = jobCard(label + " …");
   const cx = cancelable(card);
   try {
@@ -812,12 +825,22 @@ async function runTool(model, input, label, extra){
       if (rec.state === "success") break;
       if (rec.state === "fail") throw new Error("KIE: " + (rec.failMsg || "fehlgeschlagen") + (rec.failCode ? ` (${rec.failCode})` : ""));
     }
-    const url = JSON.parse(rec.resultJson || "{}").resultUrls?.[0];
-    if (!url) throw new Error("KIE hat keine Bild-URL geliefert.");
+    const urls = JSON.parse(rec.resultJson || "{}").resultUrls || [];
+    if (!urls.length) throw new Error("KIE hat keine Bild-URL geliefert.");
     cx.chk();
-    say("Speichere …");
-    const ext = (url.split("?")[0].match(/\.(png|jpe?g|webp)$/i)?.[1] || "png").toLowerCase().replace("jpeg","jpg");
-    await saveDerived(url, stamp().base, ext, { ...extra, model, taskId: t.taskId, resultUrl: url, creditsConsumed: rec.creditsConsumed ?? extra.creditsConsumed });
+    const spent = rec.creditsConsumed ?? extra.creditsConsumed;
+    if (!multi) {
+      say("Speichere …");
+      await saveDerived(urls[0], stamp().base, extOf(urls[0]) || "png", { ...extra, model, taskId: t.taskId, resultUrl: urls[0], creditsConsumed: spent });
+    } else {
+      const group = stamp().base, n = urls.length;
+      for (let i = n - 1; i >= 0; i--) {
+        say(`Speichere Ebene ${i + 1}/${n} …`);
+        const c = i === n - 1 ? card : jobCard(`Speichere Ebene ${i + 1}/${n} …`).card;
+        await saveDerived(urls[i], `${group}_L${i + 1}`, extOf(urls[i]) || (i ? "png" : "jpg"),
+          { ...extra, model, op: "layer", layer: i + 1, layers: n, layerGroup: group, taskId: t.taskId, resultUrl: urls[i], creditsConsumed: i === 0 ? spent : 0 }, c);
+      }
+    }
   } catch(e){ if (!cx.off) failCard(card, e); }
   refreshCredits();
 }
@@ -850,6 +873,18 @@ async function extendTo(){
   runTool("ideogram/v3-reframe", { image_url: url, image_size: REFRAME[r], rendering_speed: "BALANCED", style: "AUTO", num_images: "1" }, `Erweitern auf ${r}`,
     { ...baseMeta(m), op: "reframe", aspect_ratio: r, resolution: "Ideogram", creditsConsumed: cost });
 }
+async function layers(){
+  const m = current; if (!m) return;
+  const res = "2K", cost = S.tools?.layers ?? S.models["nano-banana-3"]?.credits[res] ?? 6;
+  const why = await dirOk(); if (why) { banner(`Bilderordner ${S.imageDir} nicht erreichbar (${why}).`); return; }
+  if (!(await ask(`In Ebenen zerlegen (Nano Banana 3, ${res}): KIE nennt dafür noch keinen Preis. Geschätzt ${cost} Credits, der echte Verbrauch steht danach an der Hintergrund-Ebene. Ergebnis: ein Hintergrundbild plus je Bildelement eine transparente PNG-Ebene.`))) return;
+  $("light").classList.remove("on");
+  const { card } = jobCard(`Lade Bild hoch …`);
+  let url; try { url = await uploadLocal(`${m._dir}\\${m.file}`, m.file); } catch(e){ failCard(card, e); return; }
+  card.remove();
+  runTool("nano-banana-3-layer-decomposition", { image_url: url, resolution: res }, "In Ebenen zerlegen",
+    { ...baseMeta(m), aspect_ratio: m.aspect_ratio, resolution: res, creditsConsumed: cost }, true);
+}
 async function cropTo(){
   const m = current, r = $("fmtTo").value; if (!m) return;
   const why = await dirOk(); if (why) { banner(`Bilderordner ${S.imageDir} nicht erreichbar (${why}).`); return; }
@@ -870,8 +905,8 @@ async function cropTo(){
 // ---------- Markierung und Import ----------
 function kindOf(m){
   const op = m.op || (m.mode === "reformat" ? "reformat" : "");
-  const model = S.models[m.model]?.label || ({ "topaz/image-upscale": "Topaz", "ideogram/v3-reframe": "Ideogram", zuschnitt: "lokal", import: "Import" })[m.model] || m.model || "?";
-  const badge = op === "import" ? "Import" : /^upscale-(\d)x$/.test(op) ? `Topaz ${op.match(/\d/)[0]}×` : op === "crop" ? "Zuschnitt" : op === "reframe" ? "Erweitert" : op === "reformat" ? "Umformatiert" : "";
+  const model = S.models[m.model]?.label || ({ "topaz/image-upscale": "Topaz", "ideogram/v3-reframe": "Ideogram", "nano-banana-3-layer-decomposition": "Nano Banana 3 Ebenen", zuschnitt: "lokal", import: "Import" })[m.model] || m.model || "?";
+  const badge = op === "import" ? "Import" : /^upscale-(\d)x$/.test(op) ? `Topaz ${op.match(/\d/)[0]}×` : op === "crop" ? "Zuschnitt" : op === "reframe" ? "Erweitert" : op === "layer" ? (m.layer === 1 ? `Ebene 1/${m.layers} Hintergrund` : `Ebene ${m.layer}/${m.layers}`) : op === "reformat" ? "Umformatiert" : "";
   const vb = m.version > 1 ? `v${m.version}` : "";
   const title = badge || (vb ? `Weiterentwicklung ${vb}` : "Generiert");
   const lines = [title, `Modell: ${model}`];
@@ -938,7 +973,12 @@ function taskBody(model, { prompt, refUrls = [], ratio, res, fmt }){
     if (refUrls.length) input.input_urls = refUrls;
     return { model: id, input };
   }
+  if (m.kind === "nb3") return { model, input: { prompt, image_input: refUrls, aspect_ratio: ratio, resolution: res, background: fmt === "png" ? "transparent" : "auto" } };
   return { model, input: { prompt, image_input: refUrls, aspect_ratio: ratio, resolution: res, output_format: fmt } };
+}
+function extOf(url){
+  const x = String(url).split("?")[0].match(/\.(png|jpe?g|webp)$/i)?.[1];
+  return x ? x.toLowerCase().replace("jpeg", "jpg") : null;
 }
 }
 </script>

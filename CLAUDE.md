@@ -13,7 +13,8 @@
 
 ## KIE.ai
 
-- Modelle: `nano-banana-2-1`, `nano-banana-pro` (Credits siehe `config/settings.json`)
+- Modelle: `nano-banana-2-1`, `nano-banana-pro`, `nano-banana-3` (8K, `background` statt `output_format`), `gpt-image-2-5-sunburst` (Credits siehe `config/settings.json`)
+- Werkzeug: `nano-banana-3-layer-decomposition` (input image_url, resolution; mehrere resultUrls: Hintergrund + PNG-Ebenen)
 - Auftrag anlegen: `POST https://api.kie.ai/api/v1/jobs/createTask`
 - Status abfragen: `GET https://api.kie.ai/api/v1/jobs/recordInfo?taskId=…`
 - Guthaben: `GET https://api.kie.ai/api/v1/chat/credit`
